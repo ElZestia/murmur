@@ -5,6 +5,7 @@ mod browser;
 mod color;
 mod cover;
 mod discord;
+mod dota;
 mod link;
 mod logs;
 mod manual;
@@ -60,6 +61,7 @@ impl App {
         let prefs = Prefs::load();
         browser::set_token(prefs.settings.browser_token.clone());
         browser::start();
+        dota::start(prefs.settings.browser_token.clone());
         let (shell, open) = Shell::new();
         let (link, check) = Link::new(http.clone());
         let app = App { prefs, player: Player::new(http), link, shell, sharing: true, tab: Default::default(), search: String::new() };

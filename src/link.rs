@@ -2,6 +2,7 @@
 
 use crate::browser;
 use crate::discord::{Me, Presence, Shown};
+use crate::dota;
 use crate::logs;
 use crate::player::Player;
 use crate::presence::{self, AppCheck, AppInfo};
@@ -97,7 +98,9 @@ impl Link {
         }
         let now = now_ms();
         // a saved status stands in for the track while it applies; its own track tells the sender when it changes
-        let (live, card) = match presence::manual_show(settings, live.is_some(), now, &app) {
+        // a running Dota match wins over both
+        let dota = dota::current(now).filter(|_| sharing);
+        let (live, card) = match dota.or_else(|| presence::manual_show(settings, live.is_some(), now, &app)) {
             Some((track, card)) => (Some(track), Some(card)),
             None => {
                 let card = live.as_ref().and_then(|t| presence::build(t, settings, &player.shown_lookup(t, settings), &app, &source));

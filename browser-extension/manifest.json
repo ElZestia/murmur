@@ -1,0 +1,69 @@
+{
+  "manifest_version": 3,
+  "name": "Murmur bridge",
+  "version": "0.1.0",
+  "description": "Sends what YouTube, YouTube Music, Crunchyroll, Netflix and Prime Video are playing to Murmur on this computer.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:47831/*",
+    "https://www.crunchyroll.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "sites/youtube.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*"
+      ],
+      "js": [
+        "sites/netflix.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://www.primevideo.com/*"
+      ],
+      "js": [
+        "sites/prime-video.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://www.crunchyroll.com/*"
+      ],
+      "js": [
+        "sites/crunchyroll.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://static.crunchyroll.com/*"
+      ],
+      "js": [
+        "sites/crunchyroll.js",
+        "content.js"
+      ],
+      "all_frames": true
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}

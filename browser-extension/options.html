@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Murmur</title>
+    <style>
+      @font-face { font-family: "Schibsted Grotesk"; src: url("fonts/SchibstedGrotesk-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+      @font-face { font-family: "Schibsted Grotesk"; src: url("fonts/SchibstedGrotesk-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+
+      /* the native app's night colours */
+      :root {
+        color-scheme: dark;
+        --paper: #040810;
+        --paper-2: #080e18;
+        --paper-3: #0f151f;
+        --ink: #ede9e1;
+        --soft: #cfcac0;
+        --off: #9ca5b1;
+        --accent: #edb980;
+        --accent-ink: #201307;
+        --rule: #202730;
+        --red: #f49287;
+      }
+      * { box-sizing: border-box; }
+      ::selection { background: rgba(237, 185, 128, 0.35); }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 14px/1.5 "Schibsted Grotesk", system-ui, sans-serif;
+      }
+      main { max-width: 560px; margin: 0 auto; padding: 48px 24px 40px; }
+      h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+      .sub { margin: 2px 0 0; color: var(--off); font-size: 13px; }
+      section { margin-top: 32px; }
+      h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+      .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+      .field-label { flex: none; width: 110px; color: var(--off); font-size: 13px; }
+      .note { margin: 8px 0 0; color: var(--off); font-size: 12px; }
+      .actions { display: flex; gap: 8px; margin-top: 12px; }
+
+      /* what is playing now */
+      #now { padding: 10px 0; border-top: 1px solid var(--rule); color: var(--off); min-width: 0; }
+      #now .title { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #now .meta { font-size: 12px; color: var(--off); }
+
+      input[type="password"], input[type="text"] {
+        flex: 1;
+        min-width: 0;
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 1px solid var(--rule);
+        background: var(--paper-2);
+        color: var(--ink);
+        font: inherit;
+        font-size: 13px;
+      }
+      input[type="password"]:focus, input[type="text"]:focus { outline: none; border-color: var(--accent); }
+
+      button {
+        flex: none;
+        height: 32px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--rule);
+        background: var(--paper-3);
+        color: var(--ink);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover { background: var(--rule); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+      button.primary:hover { background: #f2c696; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      #status { min-height: 0; margin-top: 10px; font-size: 12px; color: var(--soft); }
+      #status:empty { margin-top: 0; }
+      #status.ok { color: var(--accent); }
+      #status.bad { color: var(--red); }
+
+      /* native checkboxes: 6px corners, amber when on */
+      .check { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+      .check input {
+        appearance: none;
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        border: 1px solid var(--off);
+        border-radius: 6px;
+        background: var(--paper-2);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+      }
+      .check input:checked { background: var(--accent); border-color: var(--accent); }
+      .check input:checked::after { content: ""; width: 4px; height: 8px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: translate(-1px, -1px) rotate(45deg); }
+      .check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      footer { margin-top: 40px; color: var(--off); font-size: 12px; }
+
+      @media (max-width: 480px) {
+        main { padding-top: 32px; }
+        .row { flex-wrap: wrap; }
+        .field-label { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Murmur</h1>
+        <p class="sub">Sends what the browser plays to the app on this computer.</p>
+      </header>
+
+      <section>
+        <h2>Now</h2>
+        <div id="now">Nothing playing in the browser.</div>
+      </section>
+
+      <section>
+        <h2>YouTube in the browser</h2>
+        <div class="row">
+          <label class="field-label" for="token">Token</label>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="64 characters from the app" />
+          <button id="toggle" type="button">Show</button>
+        </div>
+        <p class="note">Copy it from the app's Settings. It stays in this browser.</p>
+        <div class="actions">
+          <button id="save" class="primary" type="button">Save</button>
+          <button id="check" type="button">Check connection</button>
+        </div>
+        <div id="status" role="status"></div>
+      </section>
+
+      <section>
+        <h2>Sites</h2>
+        <label class="check"><input type="checkbox" data-pref="youtube" /> YouTube</label>
+        <label class="check"><input type="checkbox" data-pref="music" /> YouTube Music</label>
+        <label class="check"><input type="checkbox" data-pref="crunchyroll" /> Crunchyroll</label>
+        <label class="check"><input type="checkbox" data-pref="netflix" /> Netflix</label>
+        <label class="check"><input type="checkbox" data-pref="prime" /> Prime Video</label>
+        <p class="note">A site that is off never reaches Discord, even while it plays.</p>
+      </section>
+
+      <section>
+        <h2>Options</h2>
+        <label class="check"><input type="checkbox" data-pref="paused" /> Show paused tracks</label>
+        <label class="check"><input type="checkbox" data-pref="links" /> Include video link and thumbnail</label>
+      </section>
+
+      <footer>The app must be running.</footer>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

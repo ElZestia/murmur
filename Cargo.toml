@@ -1,0 +1,39 @@
+[package]
+name = "murmur"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A custom Discord Rich Presence app. Show what you are playing, or any status you write, on your profile."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] } # custom status times, on this computer's clock
+discord-rich-presence = "1.1"
+iced = { version = "0.14", features = ["tokio", "image"] }
+image = "0.25" # the 0.25 line iced 0.14 uses
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+tokio = { version = "1", features = ["rt"] }
+tray-icon = "0.28"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101", features = ["Media_Control", "Foundation", "System_UserProfile"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[profile.release]
+lto = true
+strip = true
+
+[package.metadata.packager]
+product-name = "Murmur"
+identifier = "dev.sdo.murmur"
+icons = ["packaging/icon.png", "packaging/icon.ico", "packaging/icon.icns"]
+out-dir = "dist"
+before-packaging-command = "cargo build --release"
+binaries = [{ path = "murmur", main = true }]
+
+[package.metadata.packager.macos]
+info-plist-path = "packaging/Info.plist"

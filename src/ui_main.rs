@@ -4,7 +4,7 @@ use crate::color::PLUM;
 use crate::source::Track;
 use crate::shell;
 use crate::Message;
-use iced::alignment::Vertical;
+use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, image, progress_bar, responsive, row, stack, text, toggler, Space};
@@ -58,7 +58,7 @@ pub fn status(sharing: bool, playing: Option<&Track>, discord_down: bool, friend
         return (Kind::NotOpen, "Discord isn't open".into(), "Open it and this reconnects on its own.".into());
     }
     let Some(track) = playing else {
-        return (Kind::Nothing, "Apple Music isn't playing".into(), "Your Discord status clears until it does.".into());
+        return (Kind::Nothing, "Nothing is playing".into(), "Play something and it shows here and on Discord.".into());
     };
     match friends_see {
         None => (Kind::Cleared, "Paused, so your status is clear.".into(), String::new()),
@@ -147,6 +147,37 @@ fn dot(kind: Kind) -> Element<'static, Message> {
         .into()
 }
 
+/// The logo's six dots (design/logo/murmur-symbol.svg) at rest, built from containers so no asset is needed.
+fn mark() -> Element<'static, Message> {
+    // centre x, centre y and radius on the logo's 256 grid
+    const DOTS: [(f32, f32, f32); 6] = [(32.0, 128.0, 8.0), (70.4, 166.0, 15.1), (108.8, 151.5, 19.4), (147.2, 104.5, 19.4), (185.6, 90.0, 15.1), (224.0, 128.0, 8.0)];
+    const S: f32 = 0.46; // about 96 px wide
+    let (x0, y0, y1) = (24.0, 74.9, 181.1); // the wave's left, top and bottom edges on that grid
+    let mut m = row![];
+    let mut right = x0 * S;
+    for (cx, cy, r) in DOTS {
+        let d = 2.0 * r * S;
+        let left = (cx - r) * S;
+        // the two middle dots touch in the logo, so a gap is never negative
+        m = m.push(Space::new().width((left - right).max(0.0)));
+        m = m.push(column![
+            Space::new().height(((cy - r - y0) * S).max(0.0)),
+            container(Space::new().width(d).height(d)).style(move |_| panel(rgb(ACCENT), d / 2.0)),
+            Space::new().height(((y1 - cy - r) * S).max(0.0)),
+        ]);
+        right = left + d;
+    }
+    m.into()
+}
+
+/// The idle middle: the logo at rest, then what is (not) happening, centred.
+fn idle(headline: String, detail: String) -> Element<'static, Message> {
+    column![mark(), label(headline, 16.0, INK, SEMIBOLD), label(detail, 12.0, SOFT, Font::DEFAULT)]
+        .spacing(14.0)
+        .align_x(Horizontal::Center)
+        .into()
+}
+
 /// The sleeve: the cover as large as the window allows, the song under it, the sharing state at the foot.
 fn card(v: &MainView, size: Size) -> Element<'static, Message> {
     let width = (size.width - 2.0 * PAD).min(MAX_W);
@@ -204,13 +235,8 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
         );
     }
 
-    // foot: a hairline, the state, then Settings and the sharing switch
+    // foot: a hairline, then Settings and the sharing switch; the state sits above them, or in the middle when nothing plays
     let hairline = container(Space::new().height(1.0)).width(Length::Fill).style(|_| panel(Color::from_rgba(1.0, 1.0, 1.0, 0.14), 0.0));
-    let state = row![
-        container(dot(kind)).padding(Padding { top: 7.0, ..Default::default() }),
-        column![label(headline, 14.0, INK, Font::DEFAULT), label(detail, 12.0, SOFT, Font::DEFAULT)].spacing(2.0),
-    ]
-    .spacing(12.0);
     let settings = button(label("Settings…".into(), 13.0, SOFT, Font::DEFAULT))
         .on_press(Message::Shell(shell::Msg::OpenSettings))
         .padding([6.0, 2.0])
@@ -218,7 +244,19 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
     let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(crate::style::toggler_style)]
         .spacing(12.0)
         .align_y(Vertical::Center);
-    col = col.push(column![hairline, state, row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center)].spacing(12.0));
+    let controls = row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center);
+    if v.track.is_some() {
+        let state = row![
+            container(dot(kind)).padding(Padding { top: 7.0, ..Default::default() }),
+            column![label(headline, 14.0, INK, Font::DEFAULT), label(detail, 12.0, SOFT, Font::DEFAULT)].spacing(2.0),
+        ]
+        .spacing(12.0);
+        col = col.push(column![hairline, state, controls].spacing(12.0));
+    } else {
+        // nothing playing: the logo and the state take the middle, so the controls aren't left alone at the top
+        col = col.push(container(idle(headline, detail)).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).center_y(Length::Fill));
+        col = col.push(column![hairline, controls].spacing(12.0));
+    }
 
     // padding lives here, not on the outer container, so `size` is the window's real size that cover_side expects
     container(col).padding(PAD).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).into()

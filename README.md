@@ -42,7 +42,7 @@ Custom statuses work everywhere. Desktop players are added one at a time. Linux 
 
 ## Install
 
-Download the installer for your system from the [Releases](../../releases) page: macOS `.dmg`, Windows installer, Linux AppImage or `.deb`.
+Download the installer for your system from the [Releases](../../releases) page: macOS `.dmg`, Windows installer, Linux `.deb`.
 
 The builds are not signed yet, so macOS (Gatekeeper) and Windows (SmartScreen) show a warning the first time. On macOS, allow Murmur to control Music when asked.
 
@@ -70,7 +70,7 @@ cargo run --release
 cargo test
 ```
 
-On Linux, install `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev` first. To make installers:
+On Linux, install `libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev` first. To make installers:
 
 ```sh
 cargo install cargo-packager --locked

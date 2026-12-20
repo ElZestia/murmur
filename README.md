@@ -6,6 +6,10 @@ A custom Discord Rich Presence app. Show what you're playing, or a status you wr
 
 Murmur lives in your menu bar or tray. It can follow what you play (desktop player, or YouTube, YouTube Music, Crunchyroll, Netflix and Prime Video in your browser) and turn it into a Rich Presence card. Or you can write your own card from scratch: any activity type, any text, images, buttons and a timer.
 
+<p align="center"><img src="docs/screenshots/main.png" width="300" alt="Murmur main window showing a track"></p>
+
+<p align="center"><img src="docs/screenshots/settings.png" width="620" alt="Murmur settings with the What friends see preview"></p>
+
 ## Features
 
 **Now playing**

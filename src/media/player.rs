@@ -1,10 +1,12 @@
 //! What is playing and its cover: polling, the iTunes lookup, the downloaded art and the window backdrop fade.
 
-use crate::cover::{self, Lookup};
+use crate::logs;
+use crate::media::color;
+use crate::media::cover::{self, Lookup};
 use crate::settings::Settings;
-use crate::source::{self, Track};
-use crate::ui_main::Backdrop;
-use crate::{browser, color, logs};
+use crate::sources::games::dota;
+use crate::sources::{self, Track, browser};
+use crate::ui::main_window::Backdrop;
 use iced::widget::image::Handle;
 use iced::{Subscription, Task, time, window};
 use std::collections::HashMap;
@@ -20,6 +22,8 @@ pub enum Msg {
     Found { key: String, query: (String, String, String), lookup: Lookup, bytes: Option<Vec<u8>> },
     /// A cover downloaded again for a track whose first download did not keep a picture.
     Picture { key: String, bytes: Option<Vec<u8>> },
+    /// The portrait of a Dota 2 hero.
+    Hero { name: String, bytes: Option<Vec<u8>> },
     Frame(Instant),
 }
 
@@ -30,6 +34,37 @@ pub struct Art {
     pub scrim: f32,
 }
 
+/// The hero of the match on show, and its portrait once downloaded.
+struct Hero {
+    name: String, // empty in the main menu and before a pick, when the game's icon is shown
+    art: Option<Art>,
+    retry_at: Instant,
+}
+
+/// A cover as the window draws it, with its blurred backdrop. A picture that cannot be read is logged.
+fn make_art(bytes: Vec<u8>) -> Option<Art> {
+    match image::load_from_memory(&bytes) {
+        Ok(img) => {
+            let (blurred, scrim) = color::backdrop(&img.to_rgba8());
+            let backdrop = Handle::from_rgba(blurred.width(), blurred.height(), blurred.into_raw());
+            Some(Art { handle: Handle::from_bytes(bytes), backdrop, scrim })
+        }
+        Err(e) => {
+            logs::push(&format!("Cover could not be read: {e}"));
+            None
+        }
+    }
+}
+
+/// The middle square of a wide picture, as Discord crops it. The software renderer would draw the rest past the frame.
+fn square(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(&bytes).map_err(|e| logs::push(&format!("Hero picture could not be read: {e}"))).ok()?;
+    let side = img.width().min(img.height());
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side).write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 pub struct Player {
     http: reqwest::Client,
     region: Option<String>,
@@ -37,20 +72,12 @@ pub struct Player {
     art: HashMap<String, Art>,          // track key -> cover image and its blurred backdrop
     pending: Option<(String, Instant)>, // track key and start of its running lookup
     art_retry_at: Option<Instant>,      // when a missing cover may be downloaded again
+    hero: Option<Hero>, // set while a Dota 2 match is on show; its portrait then owns the backdrop
     track: Option<Track>,
     polled_at: Instant,
     back_from: Option<Art>, // the backdrop fading out, None = plain plum
     back_to: Option<Art>,   // the backdrop the window is moving to, None = plain plum
     fade_start: Option<Instant>,
-}
-
-/// A playing browser track wins; otherwise Apple Music; otherwise a paused browser track.
-fn pick_track(ignore_desktop: bool, disabled_sites: &[String]) -> Option<Track> {
-    let web = || browser::now_playing(disabled_sites);
-    if ignore_desktop {
-        return web();
-    }
-    web().filter(|t| !t.paused).or_else(source::now_playing).or_else(web)
 }
 
 /// Downloads a cover the window can draw. The browser's artwork may be AVIF, which this build cannot decode,
@@ -82,6 +109,7 @@ impl Player {
             art: HashMap::new(),
             pending: None,
             art_retry_at: None,
+            hero: None,
             track: None,
             polled_at: Instant::now(),
             back_from: None,
@@ -106,8 +134,8 @@ impl Player {
         match msg {
             // osascript / WinRT calls block, so keep them off the UI thread
             Msg::Tick => {
-                let (ignore_desktop, disabled) = (settings.ignore_desktop, settings.disabled_sites.clone());
-                Task::perform(async move { tokio::task::spawn_blocking(move || pick_track(ignore_desktop, &disabled)).await.ok().flatten() }, Msg::Polled)
+                let off: Vec<&str> = sources::tracks().map(|i| i.key).filter(|k| !settings.shows(k)).collect();
+                Task::perform(async move { tokio::task::spawn_blocking(move || sources::now_playing(&off)).await.ok().flatten() }, Msg::Polled)
             }
             Msg::Polled(track) => self.on_polled(track, settings),
             Msg::Found { key, query, lookup, bytes } => {
@@ -126,6 +154,16 @@ impl Player {
                 self.show_current_art(&key);
                 Task::none()
             }
+            Msg::Hero { name, bytes } => {
+                // a portrait for a hero we have since moved on from is dropped
+                if let Some(h) = self.hero.as_mut().filter(|h| h.name == name)
+                    && let Some(art) = bytes.and_then(square).and_then(make_art)
+                {
+                    h.art = Some(art.clone());
+                    self.show_backdrop(Some(art));
+                }
+                Task::none()
+            }
             Msg::Frame(now) => {
                 if self.fade_start.is_some_and(|s| now.duration_since(s) >= FADE) {
                     self.fade_start = None;
@@ -134,6 +172,24 @@ impl Player {
                 Task::none()
             }
         }
+    }
+
+    /// Follows the match on show: fetches the hero's portrait, and gives the backdrop back when the match ends.
+    pub fn sync_hero(&mut self, hero: Option<&str>) -> Task<Msg> {
+        let now = Instant::now();
+        if self.hero.as_ref().map(|h| h.name.as_str()) != hero {
+            self.hero = hero.map(|name| Hero { name: name.into(), art: None, retry_at: now });
+            let art = if hero.is_some() { None } else { self.track.as_ref().and_then(|t| self.art_for(t)).cloned() };
+            self.show_backdrop(art);
+        }
+        let Some(h) = self.hero.as_mut().filter(|h| h.art.is_none() && h.retry_at <= now) else { return Task::none() };
+        h.retry_at = now + Duration::from_secs(15);
+        let name = h.name.clone();
+        Task::perform(cover::fetch_bytes(self.http.clone(), dota::hero_image(&name)), move |bytes| Msg::Hero { name: name.clone(), bytes })
+    }
+
+    pub fn hero_art(&self) -> Option<&Art> {
+        self.hero.as_ref()?.art.as_ref()
     }
 
     /// The store changed, so every remembered lookup and cover is stale.
@@ -220,15 +276,15 @@ impl Player {
 
     fn start_lookup(&mut self, settings: &Settings) -> Task<Msg> {
         let Some(t) = self.track.clone() else {
-            self.show_backdrop(None);
+            self.show_track_backdrop(None);
             return Task::none();
         };
         let key = t.key();
         if let Some(art) = self.art.get(&key).cloned() {
-            self.show_backdrop(Some(art));
+            self.show_track_backdrop(Some(art));
             return Task::none();
         }
-        self.show_backdrop(None);
+        self.show_track_backdrop(None);
         let store = self.store(settings);
         // false when this song was already looked up (found or not) or is being looked up now
         if !self.cache.begin(&store, &t.artist, &t.title) {
@@ -270,13 +326,8 @@ impl Player {
             return;
         }
         self.art.clear();
-        match image::load_from_memory(&bytes) {
-            Ok(img) => {
-                let (blurred, scrim) = color::backdrop(&img.to_rgba8());
-                let backdrop = Handle::from_rgba(blurred.width(), blurred.height(), blurred.into_raw());
-                self.art.insert(key.to_string(), Art { handle: Handle::from_bytes(bytes), backdrop, scrim });
-            }
-            Err(e) => logs::push(&format!("Cover could not be read: {e}")),
+        if let Some(art) = make_art(bytes) {
+            self.art.insert(key.to_string(), art);
         }
     }
 
@@ -284,7 +335,7 @@ impl Player {
     fn show_current_art(&mut self, key: &str) {
         if self.track.as_ref().map(Track::key).as_deref() == Some(key) {
             let art = self.art.get(key).cloned();
-            self.show_backdrop(art);
+            self.show_track_backdrop(art);
         }
     }
 
@@ -304,6 +355,13 @@ impl Player {
         }
     }
 
+    /// A track's backdrop, held back while a match is on show.
+    fn show_track_backdrop(&mut self, target: Option<Art>) {
+        if self.hero.is_none() {
+            self.show_backdrop(target);
+        }
+    }
+
     /// Fades to a new backdrop (None = plain plum). The one showing now fades out underneath.
     /// shortcut: if a fade is interrupted, the fade-out starts from the target it was heading to, not the half-faded mix.
     fn show_backdrop(&mut self, target: Option<Art>) {
@@ -319,6 +377,27 @@ mod tests {
 
     fn art(scrim: f32) -> Art {
         Art { handle: Handle::from_rgba(1, 1, vec![0u8; 4]), backdrop: Handle::from_rgba(1, 1, vec![0u8; 4]), scrim }
+    }
+
+    #[test]
+    fn a_wide_portrait_becomes_square() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(256, 144).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let out = image::load_from_memory(&square(png.into_inner()).unwrap()).unwrap();
+        assert_eq!((out.width(), out.height()), (144, 144));
+        assert!(square(b"not a picture".to_vec()).is_none());
+    }
+
+    #[test]
+    fn a_match_holds_the_backdrop_until_it_ends() {
+        let mut p = Player::new(reqwest::Client::new());
+        let _ = p.sync_hero(Some("axe"));
+        p.hero.as_mut().unwrap().art = Some(art(0.7));
+        p.show_backdrop(Some(art(0.7)));
+        p.show_track_backdrop(Some(art(0.2)));
+        assert_eq!(p.back_to.as_ref().unwrap().scrim, 0.7, "a song starting does not replace the hero");
+        let _ = p.sync_hero(None);
+        assert!(p.hero_art().is_none() && p.back_to.is_none());
     }
 
     #[test]
@@ -343,15 +422,15 @@ mod tests {
 
     #[test]
     fn a_youtube_page_without_artwork_falls_back_to_the_video_thumbnail() {
-        let track = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
-        let page = |thumbnail: &str| browser::Playing { track: track.clone(), thumbnail: thumbnail.into(), url: "https://music.youtube.com/watch?v=abc".into(), source: String::new() };
+        let track = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
+        let page = |thumbnail: &str| browser::Playing { track: track.clone(), thumbnail: thumbnail.into(), url: "https://music.youtube.com/watch?v=abc".into() };
         assert_eq!(page_lookup(&page("https://lh3.googleusercontent.com/x")).cover.as_deref(), Some("https://lh3.googleusercontent.com/x"));
         assert_eq!(page_lookup(&page("")).cover.as_deref(), Some("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
     }
 
     #[test]
     fn a_cover_without_a_picture_is_not_shown_to_discord() {
-        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         let s = Settings { store: "us".into(), ..Settings::default() };
         let mut p = Player::new(reqwest::Client::new());
         p.track = Some(song.clone());
@@ -365,7 +444,7 @@ mod tests {
     fn only_the_playing_tracks_art_is_kept() {
         let mut png = Vec::new();
         image::RgbaImage::new(2, 2).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let song = |title: &str| Track { title: title.into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = |title: &str| Track { title: title.into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         let mut p = Player::new(reqwest::Client::new());
         for t in ["one", "two", "three"] {
             p.track = Some(song(t));
@@ -379,7 +458,7 @@ mod tests {
     #[test]
     fn a_lookup_wait_is_reported_only_for_the_track_being_looked_up() {
         let mut p = Player::new(reqwest::Client::new());
-        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         assert_eq!(p.lookup_wait(&song), None);
         p.pending = Some((song.key(), Instant::now()));
         assert!(p.lookup_wait(&song).is_some());

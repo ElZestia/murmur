@@ -1,9 +1,14 @@
-//! Receives what YouTube or YouTube Music is playing from the browser extension.
+//! Receives what the websites in `sites/` are playing from the browser extension.
 //! The extension POSTs JSON to `http://127.0.0.1:PORT/state` with the token in `X-Token`.
 //! Nothing else on this computer can set the state, and only the latest report counts.
 
+pub mod page;
+mod sites;
+
+pub use sites::SITES;
+
 use crate::logs;
-use crate::source::Track;
+use crate::sources::Track;
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -41,21 +46,15 @@ struct Report {
     #[serde(default)]
     url: String,
     #[serde(default)]
-    source: String,
+    source: String, // the page's host, e.g. music.youtube.com
 }
 
-/// A track the browser is playing, with the YouTube page it came from.
+/// A track the browser is playing, with the page it came from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Playing {
     pub track: Track,
     pub thumbnail: String, // empty when the report had none, or one that is not YouTube's image
     pub url: String,       // the watch page, https only; empty when not valid
-    pub source: String,    // the page's host from the extension, e.g. music.youtube.com
-}
-
-/// Images the app will fetch: YouTube's own thumbnails, the Google image hosts YouTube Music uses, and Crunchyroll's image host.
-fn trusted_image(url: &str) -> bool {
-    ["https://i.ytimg.com/", "https://lh3.googleusercontent.com/", "https://yt3.ggpht.com/", "https://imgsrv.crunchyroll.com/"].iter().any(|host| url.starts_with(host))
 }
 
 /// `Some(None)` is a clear, `Some(Some(playing))` a track, `None` a report that is not valid.
@@ -69,11 +68,11 @@ pub fn parse(body: &str) -> Option<Option<Playing>> {
     }
     let position = r.position.max(0.0);
     let position = if r.duration > 0.0 { position.min(r.duration) } else { position };
-    // the app fetches the image and opens the link, so only known YouTube image hosts and https links are kept
-    let thumbnail = if trusted_image(&r.thumbnail) { r.thumbnail } else { String::new() };
+    // the app fetches the image and opens the link, so only known image hosts and https links are kept
+    let thumbnail = if sites::trusted_image(&r.thumbnail) { r.thumbnail } else { String::new() };
     let url = if r.url.starts_with("https://") { r.url } else { String::new() };
-    let track = Track { title: r.title, artist: r.artist, album: r.album, duration: r.duration, position, paused: r.paused };
-    Some(Some(Playing { track, thumbnail, url, source: r.source }))
+    let track = Track { title: r.title, artist: r.artist, album: r.album, duration: r.duration, position, paused: r.paused, source: sites::for_host(&r.source).info.key };
+    Some(Some(Playing { track, thumbnail, url }))
 }
 
 /// A fresh random token of 64 hex characters, made by the OS. Created once and kept in the settings.
@@ -182,33 +181,13 @@ fn handle(mut stream: TcpStream) -> &'static str {
     status
 }
 
-/// The sites the app can switch off: the key kept in the settings and the name shown.
-pub const SITES: [(&str, &str); 5] = [
-    ("youtube", "YouTube"),
-    ("youtube-music", "YouTube Music"),
-    ("crunchyroll", "Crunchyroll"),
-    ("netflix", "Netflix"),
-    ("prime-video", "Prime Video"),
-];
-
-/// The key of the site a report came from; any other host is a YouTube video, as in `presence::service`.
-pub fn site_key(source: &str) -> &'static str {
-    match source {
-        "music.youtube.com" => "youtube-music",
-        "www.netflix.com" => "netflix",
-        "www.primevideo.com" => "prime-video",
-        s if s.ends_with("crunchyroll.com") => "crunchyroll",
-        _ => "youtube",
-    }
-}
-
 /// What the browser is playing now, with the position moved on to now. `None` when nothing reported lately,
-/// or when the site it came from is in `disabled`.
-pub fn now_playing(disabled: &[String]) -> Option<Track> {
+/// or when the key of the site it came from is in `off`.
+pub fn now_playing(off: &[&str]) -> Option<Track> {
     let guard = LATEST.lock().unwrap_or_else(|e| e.into_inner());
     let (report, at) = guard.as_ref()?;
     let playing = report.as_ref()?;
-    if disabled.iter().any(|k| k == site_key(&playing.source)) {
+    if off.contains(&playing.track.source) {
         return None;
     }
     current(&playing.track, *at)
@@ -245,29 +224,19 @@ fn current(t: &Track, at: Instant) -> Option<Track> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn hosts_map_to_the_same_site_as_the_app_names() {
-        assert_eq!(super::site_key("music.youtube.com"), "youtube-music");
-        assert_eq!(super::site_key("static.crunchyroll.com"), "crunchyroll");
-        assert_eq!(super::site_key("www.netflix.com"), "netflix");
-        assert_eq!(super::site_key("www.primevideo.com"), "prime-video");
-        assert_eq!(super::site_key("www.youtube.com"), "youtube");
-        assert_eq!(super::site_key("anything.else"), "youtube");
-    }
-
     use super::*;
     use std::io::Read;
 
     fn song(paused: bool) -> Track {
-        Track { title: "Hello".into(), artist: "Adele".into(), album: "25".into(), duration: 295.0, position: 30.0, paused }
+        Track { title: "Hello".into(), artist: "Adele".into(), album: "25".into(), duration: 295.0, position: 30.0, paused, source: "youtube" }
     }
 
     #[test]
     fn parses_a_track_and_a_clear() {
         let body = r#"{"title":"Hello","artist":"Adele","album":"25","duration":295.0,"position":30.5,"paused":true}"#;
-        assert_eq!(parse(body), Some(Some(Playing { track: Track { position: 30.5, paused: true, ..song(true) }, thumbnail: String::new(), url: String::new(), source: String::new() })));
+        assert_eq!(parse(body), Some(Some(Playing { track: Track { position: 30.5, paused: true, ..song(true) }, thumbnail: String::new(), url: String::new() })));
         let page = parse(r#"{"title":"x","duration":5,"thumbnail":"https://i.ytimg.com/vi/a/hqdefault.jpg","url":"https://music.youtube.com/watch?v=a","source":"music.youtube.com"}"#).unwrap().unwrap();
-        assert_eq!(page.source, "music.youtube.com");
+        assert_eq!(page.track.source, "youtube-music");
         assert_eq!(parse(r#"{"clear":true}"#), Some(None));
         let page = parse(r#"{"title":"x","duration":5,"thumbnail":"https://i.ytimg.com/vi/a/hqdefault.jpg","url":"https://music.youtube.com/watch?v=a"}"#).unwrap().unwrap();
         assert_eq!(page.thumbnail, "https://i.ytimg.com/vi/a/hqdefault.jpg");

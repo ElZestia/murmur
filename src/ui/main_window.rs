@@ -1,31 +1,14 @@
 //! Main window: the current track over its blurred cover, the sharing state and the Show on Discord switch.
 
-use crate::color::PLUM;
-use crate::source::Track;
-use crate::shell;
+use crate::media::color::PLUM;
+use crate::sources::Track;
+use crate::ui::shell;
+use crate::ui::theme::{ACCENT, INK, PAPER3, RED, SEMIBOLD, SOFT, rgb, toggler_style};
 use crate::Message;
-use iced::alignment::Vertical;
-use iced::font::{Family, Weight};
+use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, image, progress_bar, responsive, row, stack, text, toggler, Space};
 use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Shadow, Size, Vector};
-
-// Bundled Schibsted Grotesk (SIL OFL 1.1, see assets/fonts/OFL.txt).
-pub const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf");
-pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf");
-pub const FAMILY: &str = "Schibsted Grotesk";
-pub const SEMIBOLD: Font = Font { family: Family::Name(FAMILY), weight: Weight::Semibold, ..Font::DEFAULT };
-
-pub const INK: [u8; 3] = [0xF4, 0xF1, 0xEC];
-pub const SOFT: [u8; 3] = crate::color::SOFT;
-pub const OFF: [u8; 3] = crate::color::OFF;
-pub const RED: [u8; 3] = [0xFF, 0x8A, 0x7E]; // Discord isn't open
-pub const ACCENT: [u8; 3] = [0xED, 0xB9, 0x80]; // the one lit thing: sharing on, focus, selection
-pub const ACCENT_INK: [u8; 3] = [0x20, 0x13, 0x07];
-pub const PAPER: [u8; 3] = [0x14, 0x10, 0x12];
-pub const PAPER2: [u8; 3] = [0x1D, 0x19, 0x1B];
-pub const PAPER3: [u8; 3] = [0x26, 0x20, 0x1F];
-pub const RULE: [u8; 3] = [0x2C, 0x28, 0x2A];
 
 const PAD: f32 = 16.0;
 /// The card stops widening here, so a large window doesn't stretch the cover and the progress bar.
@@ -33,10 +16,6 @@ const MAX_W: f32 = 480.0;
 /// The height everything but the cover needs: title, artist, progress, status, switch row and gaps.
 const RESERVED_H: f32 = 256.0;
 const MIN_COVER: f32 = 96.0;
-
-pub fn rgb(c: [u8; 3]) -> Color {
-    Color::from_rgb8(c[0], c[1], c[2])
-}
 
 /// Which sentence and dot the status line shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +37,7 @@ pub fn status(sharing: bool, playing: Option<&Track>, discord_down: bool, friend
         return (Kind::NotOpen, "Discord isn't open".into(), "Open it and this reconnects on its own.".into());
     }
     let Some(track) = playing else {
-        return (Kind::Nothing, "Apple Music isn't playing".into(), "Your Discord status clears until it does.".into());
+        return (Kind::Nothing, "Nothing is playing".into(), "Play something and it shows here and on Discord.".into());
     };
     match friends_see {
         None => (Kind::Cleared, "Paused, so your status is clear.".into(), String::new()),
@@ -105,7 +84,8 @@ pub struct Backdrop {
 /// Everything the main window draws, owned so the view needs no borrows.
 #[derive(Clone)]
 pub struct MainView {
-    pub track: Option<Track>, // position already advanced to now
+    pub track: Option<Track>, // position already advanced to now, or a Dota 2 match standing in for a track
+    pub match_clock: Option<String>, // set for a match, which has a clock instead of a progress bar
     pub cover: Option<Handle>,
     pub backdrop: Backdrop,
     pub sharing: bool,
@@ -147,6 +127,37 @@ fn dot(kind: Kind) -> Element<'static, Message> {
         .into()
 }
 
+/// The logo's six dots (design/logo/murmur-symbol.svg) at rest, built from containers so no asset is needed.
+fn mark() -> Element<'static, Message> {
+    // centre x, centre y and radius on the logo's 256 grid
+    const DOTS: [(f32, f32, f32); 6] = [(32.0, 128.0, 8.0), (70.4, 166.0, 15.1), (108.8, 151.5, 19.4), (147.2, 104.5, 19.4), (185.6, 90.0, 15.1), (224.0, 128.0, 8.0)];
+    const S: f32 = 0.46; // about 96 px wide
+    let (x0, y0, y1) = (24.0, 74.9, 181.1); // the wave's left, top and bottom edges on that grid
+    let mut m = row![];
+    let mut right = x0 * S;
+    for (cx, cy, r) in DOTS {
+        let d = 2.0 * r * S;
+        let left = (cx - r) * S;
+        // the two middle dots touch in the logo, so a gap is never negative
+        m = m.push(Space::new().width((left - right).max(0.0)));
+        m = m.push(column![
+            Space::new().height(((cy - r - y0) * S).max(0.0)),
+            container(Space::new().width(d).height(d)).style(move |_| panel(rgb(ACCENT), d / 2.0)),
+            Space::new().height(((y1 - cy - r) * S).max(0.0)),
+        ]);
+        right = left + d;
+    }
+    m.into()
+}
+
+/// The idle middle: the logo at rest, then what is (not) happening, centred.
+fn idle(headline: String, detail: String) -> Element<'static, Message> {
+    column![mark(), label(headline, 16.0, INK, SEMIBOLD), label(detail, 12.0, SOFT, Font::DEFAULT)]
+        .spacing(14.0)
+        .align_x(Horizontal::Center)
+        .into()
+}
+
 /// The sleeve: the cover as large as the window allows, the song under it, the sharing state at the foot.
 fn card(v: &MainView, size: Size) -> Element<'static, Message> {
     let width = (size.width - 2.0 * PAD).min(MAX_W);
@@ -179,6 +190,8 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
                     ..Default::default()
                 })
                 .into(),
+            // a match whose picture is still loading: the logo keeps the square from looking broken
+            None if v.match_clock.is_some() => container(mark()).center_x(side).center_y(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
             None => container(Space::new()).width(side).height(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
         };
         col = col.push(cover);
@@ -191,8 +204,9 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
             .spacing(2.0),
         );
         let ratio = if t.duration > 0.0 { (t.position / t.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        col = col.push(
-            column![
+        let progress: Element<'static, Message> = match &v.match_clock {
+            Some(clock) => label(clock.clone(), 12.0, SOFT, Font::DEFAULT),
+            None => column![
                 progress_bar(0.0..=1.0, ratio).girth(4).style(move |_| progress_bar::Style {
                     background: Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.22)),
                     bar: Background::Color(rgb(if paused { SOFT } else { INK })),
@@ -200,25 +214,34 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
                 }),
                 row![label(clock(t.position), 12.0, SOFT, Font::DEFAULT), Space::new().width(Length::Fill), label(clock(t.duration), 12.0, SOFT, Font::DEFAULT)],
             ]
-            .spacing(4.0),
-        );
+            .spacing(4.0)
+            .into(),
+        };
+        col = col.push(progress);
     }
 
-    // foot: a hairline, the state, then Settings and the sharing switch
+    // foot: a hairline, then Settings and the sharing switch; the state sits above them, or in the middle when nothing plays
     let hairline = container(Space::new().height(1.0)).width(Length::Fill).style(|_| panel(Color::from_rgba(1.0, 1.0, 1.0, 0.14), 0.0));
-    let state = row![
-        container(dot(kind)).padding(Padding { top: 7.0, ..Default::default() }),
-        column![label(headline, 14.0, INK, Font::DEFAULT), label(detail, 12.0, SOFT, Font::DEFAULT)].spacing(2.0),
-    ]
-    .spacing(12.0);
     let settings = button(label("Settings…".into(), 13.0, SOFT, Font::DEFAULT))
         .on_press(Message::Shell(shell::Msg::OpenSettings))
         .padding([6.0, 2.0])
         .style(|_, status| button::Style { text_color: rgb(if status == button::Status::Hovered { INK } else { SOFT }), ..Default::default() });
-    let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(crate::style::toggler_style)]
+    let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(toggler_style)]
         .spacing(12.0)
         .align_y(Vertical::Center);
-    col = col.push(column![hairline, state, row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center)].spacing(12.0));
+    let controls = row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center);
+    if v.track.is_some() {
+        let state = row![
+            container(dot(kind)).padding(Padding { top: 7.0, ..Default::default() }),
+            column![label(headline, 14.0, INK, Font::DEFAULT), label(detail, 12.0, SOFT, Font::DEFAULT)].spacing(2.0),
+        ]
+        .spacing(12.0);
+        col = col.push(column![hairline, state, controls].spacing(12.0));
+    } else {
+        // nothing playing: the logo and the state take the middle, so the controls aren't left alone at the top
+        col = col.push(container(idle(headline, detail)).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).center_y(Length::Fill));
+        col = col.push(column![hairline, controls].spacing(12.0));
+    }
 
     // padding lives here, not on the outer container, so `size` is the window's real size that cover_side expects
     container(col).padding(PAD).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).into()
@@ -246,7 +269,7 @@ mod tests {
     use super::*;
 
     fn song(paused: bool) -> Track {
-        Track { title: "Getting Older".into(), artist: "Billie Eilish".into(), album: "Happier Than Ever".into(), duration: 244.0, position: 134.0, paused }
+        Track { title: "Getting Older".into(), artist: "Billie Eilish".into(), album: "Happier Than Ever".into(), duration: 244.0, position: 134.0, paused, ..Default::default() }
     }
 
     #[test]

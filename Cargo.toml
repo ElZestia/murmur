@@ -5,10 +5,14 @@ edition = "2024"
 license = "MIT"
 description = "A custom Discord Rich Presence app. Show what you are playing, or any status you write, on your profile."
 
+[features]
+portable = [] # keeps settings beside the exe; the release workflow turns it on for the portable Windows exe
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] } # custom status times, on this computer's clock
 discord-rich-presence = "1.1"
-iced = { version = "0.14", features = ["tokio", "image"] }
+# iced's default features, with "wgpu-bare" for "wgpu" so each system picks its graphics APIs below
+iced = { version = "0.14", default-features = false, features = ["wgpu-bare", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "x11", "wayland", "tokio", "image"] }
 image = "0.25" # the 0.25 line iced 0.14 uses
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "query"] }
 serde = { version = "1", features = ["derive"] }
@@ -16,11 +20,22 @@ serde_json = "1"
 getrandom = "0.3"
 tokio = { version = "1", features = ["rt"] }
 tray-icon = "0.28"
+rfd = "0.18"
+open = "5"
+
+[target."cfg(not(windows))".dependencies]
+iced = { version = "0.14", default-features = false, features = ["wgpu"] } # Metal on macOS, Vulkan or OpenGL on Linux
 
 [target."cfg(windows)".dependencies]
+# DirectX 12 only: with every API built in, idle memory doubles, since each one loads its own graphics drivers
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] } # the version iced 0.14 uses
 windows = { version = "0.101", features = ["Media_Control", "Foundation", "System_UserProfile"] }
 
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1" # puts the icon and version details in the exe
+
 [dev-dependencies]
+iced_test = "0.14"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [profile.release]

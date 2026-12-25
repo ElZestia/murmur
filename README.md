@@ -1,94 +1,122 @@
 <p align="center"><img src="design/logo/kit/murmur-symbol-app-icon.svg" width="120" alt="Murmur logo"></p>
 
-# Murmur
+<h1 align="center">Murmur</h1>
 
-A custom Discord Rich Presence app. Show what you're playing, or a status you write yourself, on your Discord profile, quietly.
+<p align="center">
+  A quiet, customizable Discord Rich Presence app for macOS, Windows and Linux.<br>
+  Show what you’re listening to, watching or playing, or any status you write yourself.
+</p>
 
-Murmur lives in your menu bar or tray. It can follow what you play (desktop player, or YouTube, YouTube Music, Crunchyroll, Netflix and Prime Video in your browser) and turn it into a Rich Presence card. Or you can write your own card from scratch: any activity type, any text, images, buttons and a timer.
+<p align="center">
+  <a href="https://github.com/ElZestia/murmur/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ElZestia/murmur"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+</p>
 
-<p align="center"><img src="docs/screenshots/main.png" width="300" alt="Murmur main window showing a track"></p>
-
-<p align="center"><img src="docs/screenshots/settings.png" width="620" alt="Murmur settings with the What friends see preview"></p>
+<p align="center"><img src="docs/screenshots/main.png" width="300" alt="Murmur’s main window showing the current track"></p>
 
 ## Features
 
-**Now playing**
-- Reads your desktop player and, through a small extension, your browser.
-- Appears when something plays, clears when it stops. Paused tracks can stay or clear.
-- Covers and song links come from Apple's public iTunes search.
+- **Automatic status.** Murmur picks up music, video and games, and clears the card when you stop.
+- **Custom statuses.** Write your own with text, images, buttons and a timer, then save them and switch in one click.
+- **Your layout.** Choose what each line says, and give any source its own settings.
+- **Live preview.** See the card as your friends will before you share it.
+- **Private by design.** There is no account and no Murmur server.
 
-**Custom statuses**
-- Write your own card: activity type (Playing, Listening to, Watching, Competing in), two text lines, large and small images with hover text, up to two buttons.
-- Add a timer: counting up from when you turned it on or from a set time, or counting down to one.
-- Save up to 50 statuses, switch between them in one click, and share them as text.
-- Show a custom status instead of what's playing, or only when nothing plays.
+<p align="center"><img src="docs/screenshots/settings.png" width="620" alt="Murmur’s settings window with the “What friends see” preview"></p>
 
-**You stay in control**
-- Choose the three lines, the prefixes ("by", "on"), the progress bar, a song link, a play button and one custom button.
-- Turn each player and site on or off.
-- Use your own Discord application ID, so your card shows your app's name and icon.
-- A live "What friends see" preview in Settings shows the card before anyone else does.
+## Supported apps
 
-**Local first**
-- No account and no service of ours. Playback is read on your computer and sent only to your own Discord.
-- The browser bridge only accepts reports that carry a token the app issued.
-- It starts as a normal desktop app on every platform. No terminal window.
+| App | Type | Works on | Needs |
+| :-- | :-- | :-- | :-- |
+| Apple Music | Desktop app | macOS, Windows | Nothing extra |
+| YouTube | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| YouTube Music | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Crunchyroll | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Netflix | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Prime Video | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Dota 2 | Game | macOS, Windows, Linux | Setup in **Settings → Sources** |
 
-## Platforms
+For anything else, write a custom status.
 
-| Platform | Desktop player | Browser extension | Tray |
-|---|---|---|---|
-| macOS | Apple Music today | yes | menu bar |
-| Windows | Apple Music today (system media session) | yes | system tray |
-| Linux | not yet | yes | not yet (closing the window quits) |
-
-Custom statuses work everywhere. Desktop players are added one at a time. Linux support is new and has only been built through CI, not tested by hand.
+> [!NOTE]
+> Development currently focuses on Windows and macOS. Linux builds are available but have not been well tested, so expect rough edges. There is no desktop player support or tray icon on Linux yet.
 
 ## Install
 
-Download the installer for your system from the [Releases](../../releases) page: macOS `.dmg`, Windows installer, Linux `.deb`.
+Download the latest version from [Releases](https://github.com/ElZestia/murmur/releases/latest):
 
-The builds are not signed yet, so macOS (Gatekeeper) and Windows (SmartScreen) show a warning the first time. On macOS, allow Murmur to control Music when asked.
+| System | File |
+| :-- | :-- |
+| macOS (Apple silicon) | `.dmg` |
+| Windows (x64) | `-setup.exe` |
+| Windows (x64), no install | `-portable.exe` (from the next release) |
+| Linux (Debian, Ubuntu; x64), not well tested | `.deb` |
 
-## Use
+The portable version is a single file. Put it in a folder you can write to and open it. It keeps its settings beside it in `murmur-settings.json`, so to update, put the new file in the same folder. Quit any other copy of Murmur first.
 
-1. Open Murmur and keep Discord running on the same computer.
-2. Turn on **Show on Discord**, from the window or the tray menu.
+The builds are not signed yet, so macOS and Windows warn you the first time you open Murmur.
+
+### Browser extension
+
+You need this only for the websites listed above. It works in Chrome, Edge and Brave.
+
+1. Download [`murmur-browser-extension.zip`](https://github.com/ElZestia/murmur/releases/latest/download/murmur-browser-extension.zip) and unzip it into a folder you will keep.
+2. Open `chrome://extensions`, `edge://extensions` or `brave://extensions`, and turn on **Developer mode**.
+3. Press **Load unpacked** and choose the unzipped folder.
+4. In Murmur, open **Settings → Sources**, press **Details** next to Browser extension and copy the token.
+5. On the extension’s card in the browser, open **Details → Extension options**. Paste the token and press **Save**.
+
+YouTube and YouTube Music are on from the start. To use Crunchyroll, Netflix or Prime Video, tick them in the extension’s options.
+
+## Usage
+
+1. Open Murmur with the Discord desktop app running.
+2. Turn on **Show on Discord**.
 3. Play something, or pick a custom status.
 
-### Browser extension (Chrome, Edge, Brave)
+Choose what Murmur follows in **Settings → Sources**. Sources that need setup have a **Details** page there.
 
-1. Download `murmur-browser-extension.zip` from Releases and unzip it.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. **Load unpacked** and choose the unzipped folder.
-4. Copy the token from Murmur's **Settings → YouTube in the browser**, paste it into the extension's options, and press **Save**.
+## Privacy
 
-Murmur must be running, and port `47831` must be free. Crunchyroll, Netflix and Prime Video are off until you tick them in the extension options. More in [browser-extension/README.md](browser-extension/README.md).
+Murmur sends your status to the Discord app on your computer. It also makes a few requests of its own:
+
+- Song titles and artists go to Apple’s iTunes Search API to find covers and links.
+- Artwork is downloaded from the service that hosts it.
+- App and profile details, such as icons and avatars, come from Discord.
+
+The browser extension and games report to Murmur over `127.0.0.1` only, and each report must carry a token that Murmur created.
 
 ## Build from source
 
-Needs a current stable Rust (edition 2024, Rust 1.85 or newer).
+You need the current stable [Rust](https://rustup.rs) toolchain. On Debian or Ubuntu, install these libraries first:
 
 ```sh
-cargo run --release
-cargo test
+sudo apt install libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
 ```
 
-On Linux, install `libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev` first. To make installers:
+Then:
+
+```sh
+git clone https://github.com/ElZestia/murmur.git
+cd murmur
+cargo run --release
+```
+
+To build an installer into `dist/`:
 
 ```sh
 cargo install cargo-packager --locked
-cargo packager --release   # output in dist/
+cargo packager --release
 ```
 
-Pushing a `v*` tag builds installers for macOS, Windows and Linux (`.github/workflows/release.yml`).
+## Contributing
 
-## Good to know
+Bug reports, ideas and pull requests are welcome in [Issues](https://github.com/ElZestia/murmur/issues). Please open an issue before starting a large change, such as a new source or platform.
 
-- Discord limits how long status text can be. Covers can be missing when the public search has none.
-- A browser source is only as good as the page it reads.
-- The logo and its guide are in `design/logo/`.
+Before opening a pull request, run `cargo test` and add a test for new logic. [AGENTS.md](AGENTS.md) covers the code conventions, commit style and known pitfalls.
 
 ## License
 
-[MIT](LICENSE). The bundled Schibsted Grotesk font is under the SIL Open Font License (`assets/fonts/OFL.txt`).
+[MIT](LICENSE). The bundled Schibsted Grotesk font is under the [SIL Open Font License](assets/fonts/OFL.txt).
+
+Murmur is not affiliated with Discord.

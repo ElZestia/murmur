@@ -1,17 +1,23 @@
 //! The settings the user edits: the values, their file, the browser token and the saved custom statuses.
 
-use crate::link::APP_ID;
-use crate::manual::{self, Draft, Field, ManualPreset};
+use crate::discord::link::APP_ID;
+use crate::presence::manual::{self, Draft, Field, ManualPreset};
 use crate::settings::{self, Edit, Settings};
-use crate::{browser, logs};
+use crate::logs;
+use crate::sources::browser;
+use crate::sources::games::dota;
 use iced::Task;
 use std::path::PathBuf;
+
+/// The extension's zip in the newest release.
+const EXTENSION_URL: &str = "https://github.com/ElZestia/murmur/releases/latest/download/murmur-browser-extension.zip";
 
 #[derive(Debug, Clone)]
 pub enum Msg {
     Edit(Edit),
     CopyToken,
     NewToken,
+    GetExtension,
     Manual(ManualMsg),
 }
 
@@ -64,8 +70,15 @@ impl Prefs {
                 // the old token stops working at once; the extension needs the new one pasted in
                 self.settings.browser_token = browser::new_token();
                 browser::set_token(self.settings.browser_token.clone());
+                dota::set_token(self.settings.browser_token.clone());
                 self.save();
                 logs::push("Made a new browser token. Paste the new one from Settings into the extension.");
+                Task::none()
+            }
+            Msg::GetExtension => {
+                if let Err(e) = open::that_detached(EXTENSION_URL) {
+                    logs::push(&format!("Could not open the browser: {e}. Download the extension from {EXTENSION_URL}"));
+                }
                 Task::none()
             }
             Msg::Manual(m) => self.manual(m),

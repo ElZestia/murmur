@@ -1,9 +1,11 @@
 //! Discord IPC: Card to Activity, text limits, change detection, connection lifecycle.
 
-use crate::manual::{Clock, Kind};
+pub mod link;
+
+use crate::presence::manual::{Clock, Kind};
 use crate::presence::{Card, Under};
 use crate::settings::Settings;
-use crate::source::Track;
+use crate::sources::Track;
 use discord_rich_presence::{activity::*, DiscordIpc, DiscordIpcClient};
 
 /// Start times closer than this count as the same playback position.
@@ -89,6 +91,9 @@ pub fn activity(card: &Card, now_ms: i64) -> Activity<'static> {
         Kind::Competing => ActivityType::Competing,
     };
     let mut a = Activity::new().activity_type(kind).status_display_type(display);
+    if let Some(title) = card.extras.as_ref().and_then(|extras| extras.title.as_deref()).and_then(fit) {
+        a = a.name(title);
+    }
     if let Some(d) = fit(&card.lines[0]) {
         a = a.details(d);
     }
@@ -100,8 +105,8 @@ pub fn activity(card: &Card, now_ms: i64) -> Activity<'static> {
     }
     // a saved status brings its own texts and small image; a track shows its service and its third line
     let name = if card.paused { format!("Paused, {}", card.source.name) } else { card.source.name.clone() };
-    let (large_text, small_image, small_text) = match &card.own {
-        Some(own) => (own.large_text.clone(), own.small_image.clone(), own.small_text.clone()),
+    let (large_text, small_image, small_text) = match &card.extras {
+        Some(extras) => (extras.large_text.clone(), extras.small_image.clone(), extras.small_text.clone()),
         None => (card.lines[2].clone(), (!card.source.icon.is_empty()).then(|| card.source.icon.clone()), name),
     };
     let mut assets = Assets::new();
@@ -119,8 +124,8 @@ pub fn activity(card: &Card, now_ms: i64) -> Activity<'static> {
     }
     a = a.assets(assets);
     // a saved status shows the clock it was given; a track always counts from where it is
-    let timestamps = match &card.own {
-        Some(own) => match own.clock {
+    let timestamps = match &card.extras {
+        Some(extras) => match extras.clock {
             Clock::Off => None,
             Clock::From(ms) => Some(Timestamps::new().start(ms)),
             Clock::Until(ms) => Some(Timestamps::new().end(ms)),
@@ -223,6 +228,10 @@ impl Presence {
     pub fn sync(&mut self, card: Option<&Card>, next: Option<Shown>, lookup_pending: bool, waited_ms: u64, now_ms: i64) -> Result<Step, String> {
         let step = decide(self.shown.as_ref(), next.as_ref(), lookup_pending, waited_ms);
         if step != Step::Send {
+            // the READY reply says who is logged in, so connect once for it even while there is nothing to send
+            if self.user.is_none() && self.client.is_none() {
+                self.connect(self.default_app.clone())?;
+            }
             return Ok(step);
         }
         let result = self.send(card, now_ms);
@@ -240,17 +249,22 @@ impl Presence {
         }
     }
 
+    fn connect(&mut self, app: String) -> Result<(), String> {
+        let (c, me) = handshake(&app)?;
+        self.client = Some(c);
+        self.connected = Some(app);
+        self.user = me;
+        Ok(())
+    }
+
     fn send(&mut self, card: Option<&Card>, now_ms: i64) -> Result<(), String> {
         // a saved status can name its own application, which needs its own connection
-        let app = card.and_then(|c| c.own.as_ref()).map_or_else(|| self.default_app.clone(), |own| own.app_id.clone());
+        let app = card.and_then(|c| c.extras.as_ref()).map_or_else(|| self.default_app.clone(), |extras| extras.app_id.clone());
         if self.connected.as_deref() != Some(app.as_str()) {
             self.client = None;
         }
         if self.client.is_none() {
-            let (c, me) = handshake(&app)?;
-            self.client = Some(c);
-            self.connected = Some(app);
-            self.user = me;
+            self.connect(app)?;
         }
         let client = self.client.as_mut().expect("connected above");
         match card {
@@ -291,7 +305,7 @@ mod tests {
     #[ignore = "needs the Discord desktop app open"]
     fn live_profile() {
         let (_, raw) = {
-            let mut c = DiscordIpcClient::new(crate::link::APP_ID);
+            let mut c = DiscordIpcClient::new(crate::discord::link::APP_ID);
             c.connect_ipc().unwrap();
             c.send(serde_json::json!({ "v": 1, "client_id": c.client_id.clone() }), 0).unwrap();
             c.recv().unwrap()
@@ -299,6 +313,15 @@ mod tests {
         println!("RAW_USER {}", raw["data"]["user"]);
         println!("ME {:?}", me_from_ready(&raw));
         assert!(me_from_ready(&raw).is_some());
+    }
+
+    /// Only connects; sends no status. Needs Discord open.
+    #[test]
+    #[ignore = "needs the Discord desktop app open"]
+    fn live_profile_is_known_while_nothing_plays() {
+        let mut p = Presence::new(crate::discord::link::APP_ID);
+        assert_eq!(p.sync(None, None, false, 0, NOW), Ok(Step::Skip));
+        assert!(p.user.is_some());
     }
 
     fn card() -> Card {
@@ -314,7 +337,7 @@ mod tests {
             duration: 244.0,
             progress_bar: true,
             source: crate::presence::Service { name: "Apple Music".into(), video: false, icon: "https://www.google.com/s2/favicons?domain=music.apple.com&sz=128".into() },
-            own: None,
+            extras: None,
         }
     }
 

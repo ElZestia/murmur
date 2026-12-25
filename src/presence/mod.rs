@@ -1,9 +1,11 @@
 //! Pure builder for the Discord card, shared by Discord and the Settings preview.
 
-use crate::cover::Lookup;
-use crate::manual::{Clock, Kind, ManualPreset};
+pub mod manual;
+
+use crate::media::cover::Lookup;
 use crate::settings::{CustomWhen, Detail, Line, Listen, Paused, Placeholder, Settings};
-use crate::source::Track;
+use crate::sources::{self, Track};
+use manual::{Clock, Kind, ManualPreset};
 use std::time::Duration;
 
 /// The Discord app the status is shown under.
@@ -36,7 +38,7 @@ pub struct Card {
     pub duration: f64, // seconds
     pub progress_bar: bool,
     pub source: Service, // where it plays: the small image, and "Watching" for a video
-    pub own: Option<Own>, // set for a saved status
+    pub extras: Option<Extras>, // set for a saved status and for a match
 }
 
 /// Where a track plays: its name, whether it is a video, and the icon the small image shows.
@@ -45,19 +47,6 @@ pub struct Service {
     pub name: String,
     pub video: bool,
     pub icon: String,
-}
-
-/// The service for a page's host (Apple Music for the desktop app passes its own host); any other host is a YouTube video.
-pub fn service(host: &str) -> Service {
-    let (name, video, domain) = match host {
-        "music.apple.com" => ("Apple Music", false, "music.apple.com"),
-        "music.youtube.com" => ("YouTube Music", false, "music.youtube.com"),
-        "www.netflix.com" => ("Netflix", true, "netflix.com"),
-        "www.primevideo.com" => ("Prime Video", true, "primevideo.com"),
-        s if s.ends_with("crunchyroll.com") => ("Crunchyroll", true, "crunchyroll.com"), // the player is an iframe on static.crunchyroll.com
-        _ => ("YouTube", true, "youtube.com"),
-    };
-    Service { name: name.into(), video, icon: format!("https://www.google.com/s2/favicons?domain={domain}&sz=128") }
 }
 
 /// Returns what to show for the track, or `None` when the status should be cleared.
@@ -84,7 +73,7 @@ pub fn build(track: &Track, s: &Settings, lookup: &Lookup, app: &AppInfo, source
             duration: 0.0,
             progress_bar: false,
             source: source.clone(),
-            own: None,
+            extras: None,
         });
     }
     let listen_idx = match s.listen {
@@ -111,7 +100,7 @@ pub fn build(track: &Track, s: &Settings, lookup: &Lookup, app: &AppInfo, source
     let mut buttons = Vec::new();
     if s.play_button
         && let Some(url) = &lookup.link {
-            buttons.push((play_label(url).to_string(), url.clone()));
+            buttons.push((sources::play_label(url).to_string(), url.clone()));
         }
     if crate::settings::button_ok(&s.button_text, &s.button_url) {
         buttons.push((s.button_text.clone(), s.button_url.clone()));
@@ -133,25 +122,8 @@ pub fn build(track: &Track, s: &Settings, lookup: &Lookup, app: &AppInfo, source
         duration: track.duration,
         progress_bar: s.progress_bar,
         source: source.clone(),
-        own: None,
+        extras: None,
     })
-}
-
-/// The button names the service its link opens: a YouTube link gets a YouTube button.
-fn play_label(url: &str) -> &'static str {
-    if url.starts_with("https://music.youtube.com/") {
-        "Play on YouTube Music"
-    } else if url.starts_with("https://www.youtube.com/") || url.starts_with("https://youtube.com/") {
-        "Play on YouTube"
-    } else if url.starts_with("https://www.netflix.com/") {
-        "Watch on Netflix"
-    } else if url.starts_with("https://www.primevideo.com/") {
-        "Watch on Prime Video"
-    } else if url.starts_with("https://www.crunchyroll.com/") {
-        "Watch on Crunchyroll"
-    } else {
-        "Play on Apple Music"
-    }
 }
 
 // A prefix never goes on the first line, nor on the line Discord repeats after "Listening to"
@@ -171,10 +143,11 @@ fn line_text(s: &Settings, t: &Track, i: usize, listen_idx: Option<usize>, servi
     }
 }
 
-/// What a saved status adds to the card: its own application, type and extras.
+/// What a saved status or a match adds to the card: an application, a type, texts and a clock.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Own {
+pub struct Extras {
     pub app_id: String,
+    pub title: Option<String>, // replaces the application's name on the card
     pub kind: Kind,
     pub large_text: String,
     pub small_image: Option<String>,
@@ -185,8 +158,8 @@ pub struct Own {
 impl Card {
     /// The type of activity this status is shown as.
     pub fn kind(&self) -> Kind {
-        match &self.own {
-            Some(own) => own.kind,
+        match &self.extras {
+            Some(extras) => extras.kind,
             None if self.source.video => Kind::Watching,
             None => Kind::Listening,
         }
@@ -201,7 +174,7 @@ pub fn manual_show(s: &Settings, playing: bool, now: i64, app: &AppInfo) -> Opti
     }
     let (preset, since) = s.manual.current()?;
     let elapsed = (now - since).max(0) as f64 / 1000.0;
-    let track = Track { title: format!("status:{}", preset.name), artist: String::new(), album: String::new(), duration: 0.0, position: elapsed, paused: false };
+    let track = Track { title: format!("status:{}", preset.name), artist: String::new(), album: String::new(), duration: 0.0, position: elapsed, ..Default::default() };
     Some((track, manual_card(preset, app, elapsed, preset.clock(since, now))))
 }
 
@@ -220,8 +193,9 @@ pub fn manual_card(p: &ManualPreset, app: &AppInfo, elapsed: f64, clock: Clock) 
         duration: 0.0,
         progress_bar: false,
         source: Service { name: app.name.clone(), video: false, icon: String::new() },
-        own: Some(Own {
+        extras: Some(Extras {
             app_id: p.app_id.clone(),
+            title: None,
             kind: p.kind,
             large_text: p.large_text.clone(),
             small_image: (!p.small_image.is_empty()).then(|| p.small_image.clone()),
@@ -268,8 +242,6 @@ pub async fn check_app(client: &reqwest::Client, id: &str) -> AppCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manual::{Kind, ManualPreset};
-    use crate::settings::{CustomWhen, Line, Listen, Paused, Placeholder};
 
     const SONG_URL: &str = "https://music.apple.com/id/album/getting-older/1";
     const COVER: &str = "https://is1.example/512x512bb.jpg";
@@ -282,6 +254,7 @@ mod tests {
             duration: 244.0,
             position: 134.0,
             paused: false,
+            source: "apple-music",
         }
     }
 
@@ -290,7 +263,7 @@ mod tests {
     }
 
     fn apple() -> Service {
-        service("music.apple.com")
+        sources::info("apple-music").service()
     }
 
     fn full_lookup() -> Lookup {
@@ -423,26 +396,17 @@ mod tests {
     }
 
     #[test]
-    fn the_play_button_names_the_service_it_opens() {
-        assert_eq!(play_label("https://music.youtube.com/watch?v=a"), "Play on YouTube Music");
-        assert_eq!(play_label("https://www.youtube.com/watch?v=a"), "Play on YouTube");
-        assert_eq!(play_label("https://music.apple.com/us/album/x/1?i=2"), "Play on Apple Music");
-        assert_eq!(play_label("https://www.netflix.com/watch/1"), "Watch on Netflix");
-        assert_eq!(play_label("https://www.crunchyroll.com/watch/a/b"), "Watch on Crunchyroll");
-    }
-
-    #[test]
     fn the_small_image_names_the_service_and_only_video_is_watching() {
-        let card = |host: &str| build(&song(), &Settings::default(), &full_lookup(), &app(), &service(host)).unwrap();
-        assert!(!card("music.youtube.com").source.video);
-        assert!(card("www.youtube.com").source.video);
-        for host in ["www.netflix.com", "www.primevideo.com", "static.crunchyroll.com"] {
-            assert!(card(host).source.video, "{host}");
+        let card = |key: &str| build(&song(), &Settings::default(), &full_lookup(), &app(), &sources::info(key).service()).unwrap();
+        assert!(!card("youtube-music").source.video);
+        assert!(card("youtube").source.video);
+        for key in ["netflix", "prime-video", "crunchyroll"] {
+            assert!(card(key).source.video, "{key}");
         }
-        assert_eq!(card("www.netflix.com").source.name, "Netflix");
-        assert_eq!(card("static.crunchyroll.com").source.name, "Crunchyroll");
-        assert_eq!(card("music.apple.com").source.name, "Apple Music");
-        assert_eq!(card("www.youtube.com").source.icon, "https://www.google.com/s2/favicons?domain=youtube.com&sz=128");
+        assert_eq!(card("netflix").source.name, "Netflix");
+        assert_eq!(card("crunchyroll").source.name, "Crunchyroll");
+        assert_eq!(card("apple-music").source.name, "Apple Music");
+        assert_eq!(card("youtube").source.icon, "https://www.google.com/s2/favicons?domain=youtube.com&sz=128");
     }
 
     #[test]
@@ -463,7 +427,7 @@ mod tests {
         let (track, card) = manual_show(&s, false, 61_000, &app()).unwrap();
         assert_eq!(card.lines[0], "Chapter 3");
         assert_eq!(card.kind(), Kind::Listening);
-        assert_eq!(card.own.as_ref().unwrap().app_id, "1234567890123456789");
+        assert_eq!(card.extras.as_ref().unwrap().app_id, "1234567890123456789");
         assert_eq!(track.position, 60.0, "counts from when it was turned on");
         s.custom_when = CustomWhen::WhenIdle;
         assert!(manual_show(&s, true, 61_000, &app()).is_none());

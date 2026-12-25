@@ -12,7 +12,6 @@ Guidance for coding agents working on Murmur, a Rust desktop app that shows a cu
 | `cargo clippy --all-targets` | Lint. Keep it free of warnings. | verified (exit 0, 2026-12-26, Windows) |
 | `cargo run --release` | Start the app (GUI; needs Discord open to show a status). | unverified here; opens a window |
 | `cargo packager --release` | Build installers into `dist/` (`cargo install cargo-packager --locked` first). | unverified |
-| `powershell -ExecutionPolicy Bypass -File scripts/portable.ps1` | Build the portable Windows exe into `dist/`. | verified (exit 0, 2026-12-26, Windows) |
 | `scripts/ci-linux.sh` | Run the Linux package job from `.github/workflows/release.yml` in Docker. | unverified; needs Docker |
 | `cargo fmt` | Do not run it. The code keeps long lines by hand, and `rustfmt` would rewrite most files. | `--check` reports hundreds of differences |
 

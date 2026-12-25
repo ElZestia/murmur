@@ -109,12 +109,6 @@ cargo install cargo-packager --locked
 cargo packager --release
 ```
 
-To build the portable Windows exe into `dist/`:
-
-```sh
-powershell -ExecutionPolicy Bypass -File scripts/portable.ps1
-```
-
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome in [Issues](https://github.com/ElZestia/murmur/issues). Please open an issue before starting a large change, such as a new source or platform.

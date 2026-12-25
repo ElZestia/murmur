@@ -6,7 +6,7 @@ license = "MIT"
 description = "A custom Discord Rich Presence app. Show what you are playing, or any status you write, on your profile."
 
 [features]
-portable = [] # keeps settings beside the exe; scripts/portable.ps1 turns it on
+portable = [] # keeps settings beside the exe; the release workflow turns it on for the portable Windows exe
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] } # custom status times, on this computer's clock

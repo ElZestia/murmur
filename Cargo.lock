@@ -2813,6 +2813,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tray-icon",
+ "wgpu",
  "windows 0.101.0",
  "winresource",
 ]

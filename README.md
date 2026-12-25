@@ -49,7 +49,10 @@ Download the latest version from [Releases](https://github.com/ElZestia/murmur/r
 | :-- | :-- |
 | macOS (Apple silicon) | `.dmg` |
 | Windows (x64) | `-setup.exe` |
+| Windows (x64), no install | `-portable.exe` (from the next release) |
 | Linux (Debian, Ubuntu; x64), not well tested | `.deb` |
+
+The portable version is a single file. Put it in a folder you can write to and open it. It keeps its settings beside it in `murmur-settings.json`, so to update, put the new file in the same folder. Quit any other copy of Murmur first.
 
 The builds are not signed yet, so macOS and Windows warn you the first time you open Murmur.
 
@@ -104,6 +107,12 @@ To build an installer into `dist/`:
 ```sh
 cargo install cargo-packager --locked
 cargo packager --release
+```
+
+To build the portable Windows exe into `dist/`:
+
+```sh
+powershell -ExecutionPolicy Bypass -File scripts/portable.ps1
 ```
 
 ## Contributing

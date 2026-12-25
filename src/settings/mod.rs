@@ -378,6 +378,14 @@ mod tests {
     }
 
     #[test]
+    fn portable_settings_sit_beside_the_exe_whatever_its_name() {
+        let dir = PathBuf::from("usb");
+        for exe in ["murmur_0.1.0_x64-portable.exe", "renamed.exe"] {
+            assert_eq!(file::portable_path(&dir.join(exe)), dir.join("murmur-settings.json"));
+        }
+    }
+
+    #[test]
     fn save_then_load_gives_the_same_settings() {
         let path = temp("roundtrip");
         let s = Settings {

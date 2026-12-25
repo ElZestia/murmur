@@ -24,6 +24,23 @@
 
 <p align="center"><img src="docs/screenshots/settings.png" width="620" alt="Murmur’s settings window with the “What friends see” preview"></p>
 
+## Supported apps
+
+| App | Type | Works on | Needs |
+| :-- | :-- | :-- | :-- |
+| Apple Music | Desktop app | macOS, Windows | Nothing extra |
+| YouTube | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| YouTube Music | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Crunchyroll | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Netflix | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Prime Video | Website | macOS, Windows, Linux | [Browser extension](#browser-extension) |
+| Dota 2 | Game | macOS, Windows, Linux | Setup in **Settings → Sources** |
+
+For anything else, write a custom status.
+
+> [!NOTE]
+> Development currently focuses on Windows and macOS. Linux builds are available but have not been well tested, so expect rough edges. There is no desktop player support or tray icon on Linux yet.
+
 ## Install
 
 Download the latest version from [Releases](https://github.com/ElZestia/murmur/releases/latest):
@@ -32,11 +49,21 @@ Download the latest version from [Releases](https://github.com/ElZestia/murmur/r
 | :-- | :-- |
 | macOS (Apple silicon) | `.dmg` |
 | Windows (x64) | `-setup.exe` |
-| Linux (Debian, Ubuntu; x64) | `.deb` |
+| Linux (Debian, Ubuntu; x64), not well tested | `.deb` |
 
 The builds are not signed yet, so macOS and Windows warn you the first time you open Murmur.
 
-Linux support is new: custom statuses and the browser extension are available, but there is no desktop player support or tray icon yet.
+### Browser extension
+
+You need this only for the websites listed above. It works in Chrome, Edge and Brave.
+
+1. Download [`murmur-browser-extension.zip`](https://github.com/ElZestia/murmur/releases/latest/download/murmur-browser-extension.zip) and unzip it into a folder you will keep.
+2. Open `chrome://extensions`, `edge://extensions` or `brave://extensions`, and turn on **Developer mode**.
+3. Press **Load unpacked** and choose the unzipped folder.
+4. In Murmur, open **Settings → Sources**, press **Details** next to Browser extension and copy the token.
+5. On the extension’s card in the browser, open **Details → Extension options**. Paste the token and press **Save**.
+
+YouTube and YouTube Music are on from the start. To use Crunchyroll, Netflix or Prime Video, tick them in the extension’s options.
 
 ## Usage
 
@@ -44,7 +71,7 @@ Linux support is new: custom statuses and the browser extension are available, b
 2. Turn on **Show on Discord**.
 3. Play something, or pick a custom status.
 
-Choose what Murmur follows in **Settings → Sources**. Sources that need setup have a **Details** page there. To show what plays in your browser, install the [browser extension](browser-extension/README.md).
+Choose what Murmur follows in **Settings → Sources**. Sources that need setup have a **Details** page there.
 
 ## Privacy
 

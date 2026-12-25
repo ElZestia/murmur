@@ -29,6 +29,9 @@ pub enum Tab {
     Custom,
     Editor, // a sub page of Custom status, open while a status is being written
     Sources,
+    Browser, // detail pages of Sources, opened from its Details buttons
+    Dota,
+    Source(&'static str), // a music or video source, by its settings key
     Lookup,
 }
 
@@ -51,7 +54,8 @@ fn sidebar(current: Tab) -> Element<'static, Message> {
     let items: Vec<Element<'static, Message>> = entries
         .into_iter()
         .map(|(tab, name, indent)| {
-            let on = tab == current;
+            // a source's detail page belongs to Sources
+            let on = tab == current || (tab == Tab::Sources && matches!(current, Tab::Browser | Tab::Dota | Tab::Source(_)));
             button(text(name).size(13).font(if on { SEMIBOLD } else { iced::Font::DEFAULT }).color(rgb(if on { INK } else { OFF })))
                 .width(Length::Fill)
                 .padding([8.0, indent])
@@ -89,6 +93,9 @@ pub struct Ctx {
     pub manual: Option<Card>,            // the saved status on show now, which replaces the track
     pub showing: String,                 // what the custom status is doing, in words
     pub draft: Option<Draft>,            // the status open in the editor
+    pub dota: crate::dota::Setup,        // Dota 2's folder and config
+    pub reports: crate::dota::Reports,   // whether Dota 2 reports arrive
+    pub game: crate::dota::Match,        // the match on now, or a sample
 }
 
 /// One option in a pick list: the value and the text shown for it.
@@ -104,7 +111,7 @@ impl<T> std::fmt::Display for Choice<T> {
     }
 }
 
-fn panel(fill: [u8; 3], radius: f32) -> container::Style {
+pub(crate) fn panel(fill: [u8; 3], radius: f32) -> container::Style {
     container::Style {
         background: Some(Background::Color(rgb(fill))),
         border: Border { radius: radius.into(), ..Default::default() },
@@ -112,34 +119,34 @@ fn panel(fill: [u8; 3], radius: f32) -> container::Style {
     }
 }
 
-fn pick<T: Clone + PartialEq + 'static>(options: Vec<Choice<T>>, selected: Choice<T>, on: impl Fn(T) -> Edit + 'static) -> Element<'static, Message> {
+pub(crate) fn pick<T: Clone + PartialEq + 'static>(options: Vec<Choice<T>>, selected: Choice<T>, on: impl Fn(T) -> Edit + 'static) -> Element<'static, Message> {
     pick_list(options, Some(selected), move |c: Choice<T>| Message::Prefs(Pref::Edit(on(c.value)))).width(Length::Fixed(270.0)).text_size(14.0).style(pick_style).menu_style(menu_style).into()
 }
 
-fn check(label: &str, on: bool, enabled: bool, edit: fn(bool) -> Edit) -> Element<'static, Message> {
+pub(crate) fn check(label: &str, on: bool, enabled: bool, edit: fn(bool) -> Edit) -> Element<'static, Message> {
     rowed(checkbox(on).label(label.to_string()).text_size(14.0).style(checkbox_style).on_toggle_maybe(enabled.then_some(move |v| Message::Prefs(Pref::Edit(edit(v))))).into())
 }
 
-fn note(s: &str, error: bool) -> Element<'static, Message> {
+pub(crate) fn note(s: &str, error: bool) -> Element<'static, Message> {
     container(text(s.to_string()).size(12).color(rgb(if error { RED } else { OFF }))).padding([4, 0]).into()
 }
 
 /// A setting on its own hairline, like each row of the prototype.
-fn rowed(e: Element<'static, Message>) -> Element<'static, Message> {
+pub(crate) fn rowed(e: Element<'static, Message>) -> Element<'static, Message> {
     let hairline = container(Space::new().height(1.0)).width(Length::Fill).style(|_| panel(RULE, 0.0));
     column![hairline, container(e).padding([8, 0])].into()
 }
 
-fn field(label: &str, control: Element<'static, Message>) -> Element<'static, Message> {
+pub(crate) fn field(label: &str, control: Element<'static, Message>) -> Element<'static, Message> {
     rowed(row![text(label.to_string()).size(13).color(rgb(OFF)).width(Length::Fixed(130.0)), control].spacing(10).align_y(iced::alignment::Vertical::Center).into())
 }
 
-fn section(title: &str, body: Vec<Element<'static, Message>>) -> Element<'static, Message> {
+pub(crate) fn section(title: &str, body: Vec<Element<'static, Message>>) -> Element<'static, Message> {
     column![text(title.to_string()).size(16).font(SEMIBOLD).color(rgb(INK)), column(body)].spacing(8).into()
 }
 
 /// A quiet pill button for an action inside a setting.
-fn pill(label: &str, on_press: Message) -> Element<'static, Message> {
+pub(crate) fn pill(label: &str, on_press: Message) -> Element<'static, Message> {
     button(text(label.to_string()).size(12).color(rgb(INK)))
         .on_press(on_press)
         .padding([6, 14])
@@ -160,9 +167,31 @@ fn store_label(code: &str, region: Option<&str>) -> String {
     }
 }
 
-/// One source on its own row: a toggle, on while it may reach Discord.
-fn source_row(label: &str, on: bool, edit: impl Fn(bool) -> Edit + 'static) -> Element<'static, Message> {
+/// A source with the button for its own page. The state says when it does not follow Your status.
+fn source_entry(label: &str, key: &'static str, on: bool, s: &Settings, edit: impl Fn(bool) -> Edit + 'static) -> Element<'static, Message> {
+    let toggle = toggler(on).label(label.to_string()).text_size(14.0).style(toggler_style).on_toggle(move |v| Message::Prefs(Pref::Edit(edit(v))));
+    let state = if s.has_own_look(key) { "Own settings" } else { "" };
+    rowed(row![toggle, Space::new().width(Length::Fill), details(state, OFF, Tab::Source(key))].align_y(iced::alignment::Vertical::Center).into())
+}
+
+/// A toggle on its own row.
+pub(crate) fn source_row(label: &str, on: bool, edit: impl Fn(bool) -> Edit + 'static) -> Element<'static, Message> {
     rowed(toggler(on).label(label.to_string()).text_size(14.0).style(toggler_style).on_toggle(move |v| Message::Prefs(Pref::Edit(edit(v)))).into())
+}
+
+/// A quiet line of state and the button that opens a source's own page.
+fn details(state: &str, color: [u8; 3], page: Tab) -> Element<'static, Message> {
+    row![text(state.to_string()).size(12).color(rgb(color)), pill("Details", Message::Tab(page))].spacing(12).align_y(iced::alignment::Vertical::Center).into()
+}
+
+/// The way back from a source's own page.
+pub(crate) fn back_to_sources() -> Element<'static, Message> {
+    // no side padding, so the words line up with the page below
+    button(text("Back to Sources").size(12))
+        .on_press(Message::Tab(Tab::Sources))
+        .padding([6, 0])
+        .style(|_, status| button::Style { background: None, text_color: rgb(if status == button::Status::Hovered { INK } else { OFF }), ..Default::default() })
+        .into()
 }
 
 /// A message for the custom status page.
@@ -171,7 +200,7 @@ fn man(m: ManualMsg) -> Message {
 }
 
 /// The main step of a group: a filled pill in the amber accent.
-fn primary_pill(label: &str, on_press: Message) -> Element<'static, Message> {
+pub(crate) fn primary_pill(label: &str, on_press: Message) -> Element<'static, Message> {
     button(text(label.to_string()).size(12).font(SEMIBOLD).color(rgb(ACCENT_INK)))
         .on_press(on_press)
         .padding([6, 14])
@@ -200,7 +229,8 @@ fn text_action(label: &str, on_press: Message, color: [u8; 3]) -> Element<'stati
 
 /// A labelled group of rows inside a section.
 fn group(title: &str, rows: Vec<Element<'static, Message>>) -> Element<'static, Message> {
-    column![text(title.to_string()).size(12).font(SEMIBOLD).color(rgb(OFF)), column(rows)].spacing(4).into()
+    // the space above sets each group apart from the one before it
+    container(column![text(title.to_string()).size(12).font(SEMIBOLD).color(rgb(OFF)), column(rows)].spacing(6)).padding(iced::Padding { top: 16.0, ..Default::default() }).into()
 }
 
 /// A pick list that sends a message instead of a setting.
@@ -339,19 +369,12 @@ fn custom_page(ctx: &Ctx) -> Vec<Element<'static, Message>> {
     page
 }
 
-pub fn view(ctx: Ctx) -> Element<'static, Message> {
-    let s = &ctx.settings;
-    // a saved status on show replaces the track, so the preview shows that instead
-    let custom = ctx.manual.is_some();
-    let card = match &ctx.manual {
-        Some(c) => Some(c.clone()),
-        None => presence::build(&ctx.track, s, &ctx.lookup, &ctx.app, &presence::service("music.apple.com")),
-    };
-
+/// The settings that shape a track's status, for every source or for one of them: `s` holds the values shown.
+fn look_sections(title: &str, s: &Settings, ctx: &Ctx, service: &presence::Service) -> Vec<Element<'static, Message>> {
     // The "After the type" options show each line as it would read now, so labels ignore paused state.
     let label_track = Track { paused: false, ..ctx.track.clone() };
-    let lines: [String; 3] = presence::build(&label_track, s, &ctx.lookup, &ctx.app, &presence::service("music.apple.com")).map(|c| c.lines).unwrap_or_default();
-    let pre = settings::prefixes(s, &ctx.track.artist, &ctx.track.album, Kind::Listening.verb());
+    let lines: [String; 3] = presence::build(&label_track, s, &ctx.lookup, &ctx.app, service).map(|c| c.lines).unwrap_or_default();
+    let pre = settings::prefixes(s, &ctx.track.artist, &ctx.track.album, if service.video { Kind::Watching } else { Kind::Listening }.verb());
 
     // Your status: the three lines, the word after the type, the prefixes and the progress bar
     let line_pick = |i: usize| {
@@ -364,7 +387,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         .to_vec();
     let listen_sel = Choice { value: s.listen, label: settings::listen_label(s.listen, &lines, &ctx.app.name) };
     let status = section(
-        "Your status",
+        title,
         vec![
             field("First line", line_pick(0)),
             field("Second line", line_pick(1)),
@@ -420,33 +443,111 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
     }
     let links = section("Links and buttons", links_body);
 
+    vec![status, detail, paused, links]
+}
+
+fn cover_section(s: &Settings) -> Element<'static, Message> {
+    // Missing cover
+    let ph_opts = vec![
+        Choice { value: Placeholder::AppIcon, label: "Show the app icon".into() },
+        Choice { value: Placeholder::NoPicture, label: "Show no picture".into() },
+    ];
+    let ph_sel = Choice { value: s.placeholder, label: if s.placeholder == Placeholder::AppIcon { "Show the app icon" } else { "Show no picture" }.into() };
+    section("When no cover is found", vec![field("Picture", pick(ph_opts, ph_sel, Edit::Placeholder))])
+}
+
+/// The name and page host of a music or video source.
+fn source_info(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "youtube" => ("YouTube", "www.youtube.com"),
+        "youtube-music" => ("YouTube Music", "music.youtube.com"),
+        "crunchyroll" => ("Crunchyroll", "www.crunchyroll.com"),
+        "netflix" => ("Netflix", "www.netflix.com"),
+        "prime-video" => ("Prime Video", "www.primevideo.com"),
+        settings::DOTA => ("Dota 2", ""), // not a page
+        _ => ("Apple Music app", "music.apple.com"),
+    }
+}
+
+pub(crate) const OWN_LABEL: &str = "Use its own status settings";
+pub(crate) const OWN_HELP: &str = "Changes here affect only this source.";
+
+/// Sends a settings change to one source's own look instead of the global one.
+fn only_for(key: &'static str, m: Message) -> Message {
+    match m {
+        Message::Prefs(Pref::Edit(edit)) => Message::Prefs(Pref::Edit(Edit::For(key, Box::new(edit)))),
+        other => other,
+    }
+}
+
+/// A music or video source's own page: whether it shows, and its own status settings when it keeps them.
+fn source_page(key: &'static str, ctx: &Ctx) -> Vec<Element<'static, Message>> {
+    let s = &ctx.settings;
+    let (name, host) = source_info(key);
+    let own = s.has_own_look(key);
+    let show = if key == settings::DESKTOP {
+        source_row("Show on Discord", !s.ignore_desktop, |v| Edit::IgnoreDesktop(!v))
+    } else {
+        source_row("Show on Discord", !s.disabled_sites.iter().any(|k| k == key), move |v| Edit::Site(key, v))
+    };
+    let help = if own { OWN_HELP } else { "It follows Your status now. Turn this on to change it here without touching the other sources." };
+    let mut page = vec![
+        back_to_sources(),
+        section(name, vec![show, source_row(OWN_LABEL, own, move |v| Edit::OwnLook(key, v)), note(help, false)]),
+    ];
+    if own {
+        let look = s.for_source(key);
+        let mut sections = look_sections("Status", &look, ctx, &presence::service(host));
+        sections.push(cover_section(&look));
+        // the same controls as Your status, with each change sent to this source instead
+        page.extend(sections.into_iter().map(|e| e.map(move |m| only_for(key, m))));
+    }
+    page
+}
+
+pub fn view(ctx: Ctx) -> Element<'static, Message> {
+    let s = &ctx.settings;
     // Sources: what may reach Discord. Searchable toggles, grouped by where they play.
-    let total = 1 + crate::browser::SITES.len();
-    let on_count = usize::from(!s.ignore_desktop) + crate::browser::SITES.iter().filter(|(k, _)| !s.disabled_sites.iter().any(|d| d == *k)).count();
+    let total = 2 + crate::browser::SITES.len();
+    let on_count = usize::from(!s.ignore_desktop) + usize::from(!s.ignore_dota) + crate::browser::SITES.iter().filter(|(k, _)| !s.disabled_sites.iter().any(|d| d == *k)).count();
     let desktop: Vec<Element<'static, Message>> = if settings::matches_search("Apple Music app", &ctx.search) {
-        vec![source_row("Apple Music app", !s.ignore_desktop, |v| Edit::IgnoreDesktop(!v))]
+        vec![source_entry("Apple Music app", settings::DESKTOP, !s.ignore_desktop, s, |v| Edit::IgnoreDesktop(!v))]
     } else {
         Vec::new()
     };
     let mut sites: Vec<Element<'static, Message>> = Vec::new();
     for (key, name) in crate::browser::SITES {
         if settings::matches_search(name, &ctx.search) {
-            sites.push(source_row(name, !s.disabled_sites.iter().any(|k| k == key), move |v| Edit::Site(key, v)));
+            sites.push(source_entry(name, key, !s.disabled_sites.iter().any(|k| k == key), s, move |v| Edit::Site(key, v)));
         }
+    }
+    let mut games: Vec<Element<'static, Message>> = Vec::new();
+    if settings::matches_search("Dota 2", &ctx.search) {
+        let (state, color) = crate::ui_dota::summary(&ctx.dota.cfg, ctx.reports);
+        // once set up, it says the same as the other sources
+        let state = if ctx.dota.cfg == crate::dota::Cfg::Ready && !ctx.reports.port_taken && s.has_own_look(settings::DOTA) { "Own settings" } else { state };
+        let color = if s.ignore_dota { OFF } else { color }; // a switched-off source asks for nothing
+        let toggle = toggler(!s.ignore_dota).label("Dota 2").text_size(14.0).style(toggler_style).on_toggle(|v| Message::Prefs(Pref::Edit(Edit::IgnoreDota(!v))));
+        games.push(rowed(row![toggle, Space::new().width(Length::Fill), details(state, color, Tab::Dota)].align_y(iced::alignment::Vertical::Center).into()));
     }
     let search = text_input("Search apps and sites", &ctx.search).on_input(Message::SourceSearch).size(14.0).style(text_input_style).width(Length::Fill);
     let mut sources_body: Vec<Element<'static, Message>> = vec![
         text(format!("{on_count} of {total} on")).size(12).color(rgb(OFF)).into(),
         note("A switched-off app or site never reaches Discord. Sites also need to be on in the extension's options.", false),
-        search.into(),
+        container(search).padding(iced::Padding { top: 6.0, ..Default::default() }).into(),
     ];
-    if desktop.is_empty() && sites.is_empty() {
+    if desktop.is_empty() && games.is_empty() && sites.is_empty() {
         sources_body.push(note(&format!("No app or site matches \"{}\".", ctx.search.trim()), false));
     }
     if !desktop.is_empty() {
         sources_body.push(group("Desktop app", desktop));
     }
+    if !games.is_empty() {
+        sources_body.push(group("Games", games));
+    }
     if !sites.is_empty() {
+        let extension = row![text("Browser extension").size(14).color(rgb(INK)), Space::new().width(Length::Fill), details("Needed for every site", OFF, Tab::Browser)];
+        sites.insert(0, rowed(extension.align_y(iced::alignment::Vertical::Center).into()));
         sources_body.push(group("Browser sites", sites));
     }
     let sources = section("Sources", sources_body);
@@ -462,7 +563,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         vec![
             field("Token", text_input("", &s.browser_token).size(12).style(text_input_style).into()),
             field("", token_buttons.into()),
-            note("Paste this into the extension's options page. Making a new token stops the old one.", false),
+            note("Paste this into the extension's options page. Making a new token stops the old one. Dota 2 uses the same token, so update its config afterwards.", false),
         ],
     );
 
@@ -478,41 +579,54 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         ],
     );
 
-    // Missing cover
-    let ph_opts = vec![
-        Choice { value: Placeholder::AppIcon, label: "Show the app icon".into() },
-        Choice { value: Placeholder::NoPicture, label: "Show no picture".into() },
-    ];
-    let ph_sel = Choice { value: s.placeholder, label: if s.placeholder == Placeholder::AppIcon { "Show the app icon" } else { "Show no picture" }.into() };
-    let cover_section = section("When no cover is found", vec![field("Picture", pick(ph_opts, ph_sel, Edit::Placeholder))]);
-
     let page: Vec<Element<'static, Message>> = match ctx.tab {
-        Tab::Status => vec![status, detail, paused, links],
+        Tab::Status => {
+            let mut page = look_sections("Your status", s, &ctx, &presence::service("music.apple.com"));
+            // changes here do not reach these, so say so before anyone wonders
+            let own: Vec<&str> = std::iter::once(settings::DESKTOP).chain(crate::browser::SITES.iter().map(|(k, _)| *k)).chain([settings::DOTA]).filter(|k| s.has_own_look(k)).map(|k| source_info(k).0).collect();
+            if !own.is_empty() {
+                page.insert(0, note(&format!("Not used by {}, which keep their own settings in Sources.", own.join(", ")), false));
+            }
+            page
+        }
         Tab::Custom => custom_page(&ctx),
         Tab::Editor => match &ctx.draft {
             Some(d) => vec![editor(d)],
             None => vec![section("Status editor", vec![note("No status is open. Use New status or Edit in Custom status.", false)])],
         },
-        Tab::Sources => vec![sources, browser_sec],
-        Tab::Lookup => vec![lookup_section, cover_section],
+        Tab::Sources => vec![sources],
+        Tab::Browser => vec![back_to_sources(), browser_sec],
+        Tab::Dota => crate::ui_dota::page(s, &ctx.dota, ctx.reports, &ctx.game),
+        Tab::Source(key) => source_page(key, &ctx),
+        Tab::Lookup => vec![lookup_section, cover_section(s)],
     };
     let form = scrollable(column(page).spacing(22).padding(20).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
     let form = container(form).width(Length::Fill).height(Length::Fill).style(|_| panel(PAPER, 0.0));
 
     let mut body = row![sidebar(ctx.tab), form].spacing(0).height(Length::Fill);
-    // the preview belongs to the pages that shape a status: "Your status" and "Custom status"
-    if matches!(ctx.tab, Tab::Status | Tab::Custom | Tab::Editor) {
-        let (card, cover, backdrop) = if matches!(ctx.tab, Tab::Custom | Tab::Editor) {
+    // the preview belongs to the pages that shape a status
+    if !matches!(ctx.tab, Tab::Sources | Tab::Browser | Tab::Lookup) {
+        let track_card = |s: &Settings, host: &str| presence::build(&ctx.track, s, &ctx.lookup, &ctx.app, &presence::service(host));
+        let (card, cover, backdrop) = match ctx.tab {
             // the editor previews its draft, even before it is saved
-            let card = match &ctx.draft {
-                Some(d) => Some(presence::manual_card(&d.preset, &ctx.app, 0.0, manual::Clock::Off)),
-                None => ctx.manual.clone(),
-            };
-            (card, None, None)
-        } else if custom {
-            (card, None, None)
-        } else {
-            (card, ctx.cover, ctx.backdrop)
+            Tab::Custom | Tab::Editor => {
+                let card = match &ctx.draft {
+                    Some(d) => Some(presence::manual_card(&d.preset, &ctx.app, 0.0, manual::Clock::Off)),
+                    None => ctx.manual.clone(),
+                };
+                (card, None, None)
+            }
+            // a source's page previews that source, whatever is on Discord now
+            Tab::Source(key) => (track_card(&s.for_source(key), source_info(key).1), ctx.cover, ctx.backdrop),
+            Tab::Dota => {
+                let look = s.dota_look();
+                // the cover here is the hero, which these choices keep off Discord
+                let hero = look.picture && look.detail == Detail::Full;
+                (Some(crate::dota::show(&ctx.game, &look, manual::now_ms()).1), ctx.cover.filter(|_| hero), ctx.backdrop.filter(|_| hero))
+            }
+            // a saved status on show replaces the track, so the preview shows that instead
+            _ if ctx.manual.is_some() => (ctx.manual.clone(), None, None),
+            _ => (track_card(s, "music.apple.com"), ctx.cover, ctx.backdrop),
         };
         body = body.push(preview(card, &ctx.app, cover, &ctx.track, &ctx.who, backdrop));
     }
@@ -551,7 +665,9 @@ fn preview(card: Option<Card>, app: &AppInfo, cover: Option<Handle>, track: &Tra
 
     let base: Element<'static, Message> = match backdrop {
         Some((handle, scrim)) => stack![
-            image(handle).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Cover),
+            // stretched, not Cover: the software renderer draws a Cover-fit image past its bounds, over the form,
+            // and a blur looks the same either way
+            image(handle).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Fill),
             container(Space::new())
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -561,7 +677,6 @@ fn preview(card: Option<Card>, app: &AppInfo, cover: Option<Handle>, track: &Tra
         None => container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| panel(PLUM, 0.0)).into(),
     };
 
-    // clip: the software renderer draws a Cover-fit image past its bounds otherwise
     container(stack![base, content]).width(Length::Fixed(300.0)).height(Length::Fill).clip(true).into()
 }
 
@@ -578,11 +693,17 @@ fn profile(c: &Card, app: &AppInfo, cover: Option<Handle>, track: &Track) -> Ele
         Some(h) if c.large_image.is_some() => image(h).width(56).height(56).into(),
         _ => container(Space::new()).width(56).height(56).style(|_| panel(DC_LINE, 6.0)).into(),
     };
-    let head = if c.own.is_some() { c.under_text.clone() } else { app.name.clone() };
+    let head = match &c.own {
+        Some(own) => own.title.clone().unwrap_or_else(|| c.under_text.clone()),
+        None => app.name.clone(),
+    };
     let mut lines = column![text(format!("{} {head}", c.kind().verb())).size(11).font(SEMIBOLD).color(rgb(DC_SUB))].spacing(3);
     for (i, l) in c.lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
         let (size, color) = if i == 0 { (14, DC_STRONG) } else { (12, DC_SUB) };
         lines = lines.push(text(l.clone()).size(size).color(rgb(color)));
+    }
+    if let Some(manual::Clock::From(ms)) = c.own.as_ref().map(|own| own.clock) {
+        lines = lines.push(text(crate::ui_main::clock((manual::now_ms() - ms) as f64 / 1000.0)).size(12).color(rgb(DC_SUB)));
     }
     let mut body = column![row![art, lines].spacing(12)].spacing(10);
     if c.progress_bar && !c.paused && track.duration > 0.0 {
@@ -613,6 +734,74 @@ mod tests {
         assert_eq!(store_label("auto", Some("id")), "Your computer's region (ID)");
         assert_eq!(store_label("auto", None), "Your computer's region (not known, uses US)");
         assert_eq!(store_label("jp", Some("id")), "JP");
+    }
+
+    fn ctx(tab: Tab, cfg: crate::dota::Cfg) -> Ctx {
+        Ctx {
+            settings: Settings::default(),
+            tab,
+            app: AppInfo { id: String::new(), name: "Apple Music".into(), icon: None },
+            lookup: Lookup::default(),
+            cover: None,
+            region: None,
+            track: Track { title: "Song".into(), artist: "Artist".into(), album: "Album".into(), duration: 10.0, position: 0.0, paused: false },
+            who: Who { me: None, avatar: None },
+            backdrop: None,
+            search: String::new(),
+            manual: None,
+            showing: String::new(),
+            draft: None,
+            dota: crate::dota::Setup { cfg, found: None, bad_pick: None },
+            reports: crate::dota::Reports { since: None, port_taken: false },
+            game: crate::dota::Match::sample(manual::now_ms()),
+        }
+    }
+
+    /// Draws the window without opening one, clicks some text and returns the messages.
+    fn click(ctx: Ctx, target: &str) -> Vec<Message> {
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx));
+        ui.click(target).unwrap_or_else(|e| panic!("{target}: {e}"));
+        ui.into_messages().collect()
+    }
+
+    #[test]
+    fn a_source_opens_its_own_page_and_comes_back() {
+        use crate::dota::Cfg;
+        let mut list = ctx(Tab::Sources, Cfg::NoFolder);
+        list.search = "dota".into();
+        assert!(matches!(click(list, "Details")[..], [Message::Tab(Tab::Dota)]));
+        let mut list = ctx(Tab::Sources, Cfg::NoFolder);
+        list.search = "apple".into();
+        assert!(matches!(click(list, "Details")[..], [Message::Tab(Tab::Source(settings::DESKTOP))]));
+        assert!(matches!(click(ctx(Tab::Dota, Cfg::NoFolder), "Back to Sources")[..], [Message::Tab(Tab::Sources)]));
+    }
+
+    #[test]
+    fn a_change_on_a_sources_page_stays_with_that_source() {
+        // toggles have no text the simulator can click, so this checks the routing itself
+        match only_for("netflix", Message::Prefs(Pref::Edit(Edit::Progress(false)))) {
+            Message::Prefs(Pref::Edit(Edit::For("netflix", e))) => assert_eq!(*e, Edit::Progress(false)),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(only_for("netflix", Message::Tab(Tab::Sources)), Message::Tab(Tab::Sources)));
+    }
+
+    #[test]
+    fn every_site_has_its_own_page_name() {
+        for (key, name) in crate::browser::SITES {
+            let (shown, host) = source_info(key);
+            assert_eq!((shown, crate::browser::site_key(host)), (name, key));
+        }
+    }
+
+    #[test]
+    fn dota_setup_offers_the_next_step_only() {
+        use crate::dota::{Cfg, Msg};
+        assert!(matches!(click(ctx(Tab::Dota, Cfg::NoFolder), "Choose folder")[..], [Message::Dota(Msg::Browse)]));
+        assert!(matches!(click(ctx(Tab::Dota, Cfg::Missing), "Create config")[..], [Message::Dota(Msg::WriteConfig)]));
+        assert!(matches!(click(ctx(Tab::Dota, Cfg::Outdated), "Update config")[..], [Message::Dota(Msg::WriteConfig)]));
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx(Tab::Dota, Cfg::NoFolder)));
+        assert!(ui.find("Create config").is_err(), "no config before a folder is chosen");
     }
 
     #[test]

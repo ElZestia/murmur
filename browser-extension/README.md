@@ -4,12 +4,13 @@ Sends what YouTube, YouTube Music, Crunchyroll, Netflix and Prime Video are play
 
 ## Install (developer mode)
 
-1. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose this `browser-extension` folder.
-4. Open the extension's **Details → Extension options**.
-5. In the app, open **Settings** and copy the token under **YouTube in the browser**.
-6. Paste it into the options page and press **Save**.
+1. Download `murmur-browser-extension.zip` from [Releases](https://github.com/ElZestia/murmur/releases/latest) and unzip it. If you cloned the repository, use this `browser-extension` folder instead.
+2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and choose the folder.
+5. Open the extension's **Details → Extension options**.
+6. In the app, open **Settings → Sources**, press **Details** next to Browser extension and copy the token.
+7. Paste it into the options page and press **Save**.
 
 The app must be running. Keep the port 47831 free on this computer.
 

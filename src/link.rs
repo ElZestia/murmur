@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const APP_ID: &str = "1582017061297848428";
 const BUILTIN_NAME: &str = "Apple Music";
 const RETRY: Duration = Duration::from_secs(5);
+const AVATAR_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -27,6 +28,7 @@ pub enum Msg {
 pub struct Profile {
     pub me: Me,
     pub avatar: Option<Handle>,
+    retry_at: Instant, // when a missing avatar may be fetched again
 }
 
 pub struct Link {
@@ -91,6 +93,8 @@ impl Link {
         // every track shows under the one app; the small image says which service it plays from
         let page = live.as_ref().and_then(|t| browser::page_for(&t.title));
         let source = presence::service(page.as_ref().map_or("music.apple.com", |p| p.source.as_str()));
+        let own = settings.for_source(page.as_ref().map_or(crate::settings::DESKTOP, |p| browser::site_key(&p.source)));
+        let settings = &own;
         let app = self.app_info();
         // a dropped connection waits before it tries again, so a closed Discord is not hammered
         if self.down && Instant::now() < self.retry_at {
@@ -99,9 +103,14 @@ impl Link {
         let now = now_ms();
         // a saved status stands in for the track while it applies; its own track tells the sender when it changes
         // a running Dota match wins over both
-        let dota = dota::current(now).filter(|_| sharing);
+        // the main menu waits until nothing else shows
+        let look = settings.dota_look();
+        let game = dota::live().filter(|m| sharing && !settings.ignore_dota && (look.menu || !m.is_menu()));
+        let show = |m: &dota::Match| dota::show(m, &look, now);
+        let dota = game.as_ref().filter(|m| !m.is_menu()).map(show);
         let (live, card) = match dota.or_else(|| presence::manual_show(settings, live.is_some(), now, &app)) {
             Some((track, card)) => (Some(track), Some(card)),
+            None if live.is_none() && game.is_some() => game.as_ref().map(show).unzip(),
             None => {
                 let card = live.as_ref().and_then(|t| presence::build(t, settings, &player.shown_lookup(t, settings), &app, &source));
                 (live, card)
@@ -131,13 +140,14 @@ impl Link {
         }
     }
 
-    /// When a connection reports a user we have not fetched yet, fetches their avatar.
+    /// When a connection reports a user we have not fetched yet, fetches their avatar. A failed fetch is tried again later.
     fn profile_task(&mut self) -> Task<Msg> {
         let Some(me) = self.presence.user.clone() else { return Task::none() };
-        if self.profile.as_ref().is_some_and(|p| p.me == me) {
+        let now = Instant::now();
+        if self.profile.as_ref().is_some_and(|p| p.me == me && (p.avatar.is_some() || now < p.retry_at)) {
             return Task::none();
         }
-        self.profile = Some(Profile { me: me.clone(), avatar: None });
+        self.profile = Some(Profile { me: me.clone(), avatar: None, retry_at: now + AVATAR_RETRY });
         let client = self.http.clone();
         let avatar_url = me.avatar.clone();
         Task::perform(cover::fetch_bytes(client, avatar_url), move |avatar| Msg::Profile { me: me.clone(), avatar })
@@ -172,7 +182,7 @@ mod tests {
     fn an_avatar_for_a_user_we_moved_on_from_is_dropped() {
         let mut l = link();
         let me = |name: &str| Me { name: name.into(), username: name.into(), avatar: String::new(), banner: None, banner_color: None };
-        l.profile = Some(Profile { me: me("a"), avatar: None });
+        l.profile = Some(Profile { me: me("a"), avatar: None, retry_at: Instant::now() });
         let _ = l.update(Msg::Profile { me: me("b"), avatar: Some(vec![1]) });
         assert!(l.profile.as_ref().unwrap().avatar.is_none());
     }

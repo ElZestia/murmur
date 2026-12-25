@@ -175,6 +175,7 @@ fn line_text(s: &Settings, t: &Track, i: usize, listen_idx: Option<usize>, servi
 #[derive(Debug, Clone, PartialEq)]
 pub struct Own {
     pub app_id: String,
+    pub title: Option<String>, // replaces the application's name on the card
     pub kind: Kind,
     pub large_text: String,
     pub small_image: Option<String>,
@@ -222,6 +223,7 @@ pub fn manual_card(p: &ManualPreset, app: &AppInfo, elapsed: f64, clock: Clock) 
         source: Service { name: app.name.clone(), video: false, icon: String::new() },
         own: Some(Own {
             app_id: p.app_id.clone(),
+            title: None,
             kind: p.kind,
             large_text: p.large_text.clone(),
             small_image: (!p.small_image.is_empty()).then(|| p.small_image.clone()),

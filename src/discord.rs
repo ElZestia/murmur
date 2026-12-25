@@ -89,6 +89,9 @@ pub fn activity(card: &Card, now_ms: i64) -> Activity<'static> {
         Kind::Competing => ActivityType::Competing,
     };
     let mut a = Activity::new().activity_type(kind).status_display_type(display);
+    if let Some(title) = card.own.as_ref().and_then(|own| own.title.as_deref()).and_then(fit) {
+        a = a.name(title);
+    }
     if let Some(d) = fit(&card.lines[0]) {
         a = a.details(d);
     }
@@ -223,6 +226,10 @@ impl Presence {
     pub fn sync(&mut self, card: Option<&Card>, next: Option<Shown>, lookup_pending: bool, waited_ms: u64, now_ms: i64) -> Result<Step, String> {
         let step = decide(self.shown.as_ref(), next.as_ref(), lookup_pending, waited_ms);
         if step != Step::Send {
+            // the READY reply says who is logged in, so connect once for it even while there is nothing to send
+            if self.user.is_none() && self.client.is_none() {
+                self.connect(self.default_app.clone())?;
+            }
             return Ok(step);
         }
         let result = self.send(card, now_ms);
@@ -240,6 +247,14 @@ impl Presence {
         }
     }
 
+    fn connect(&mut self, app: String) -> Result<(), String> {
+        let (c, me) = handshake(&app)?;
+        self.client = Some(c);
+        self.connected = Some(app);
+        self.user = me;
+        Ok(())
+    }
+
     fn send(&mut self, card: Option<&Card>, now_ms: i64) -> Result<(), String> {
         // a saved status can name its own application, which needs its own connection
         let app = card.and_then(|c| c.own.as_ref()).map_or_else(|| self.default_app.clone(), |own| own.app_id.clone());
@@ -247,10 +262,7 @@ impl Presence {
             self.client = None;
         }
         if self.client.is_none() {
-            let (c, me) = handshake(&app)?;
-            self.client = Some(c);
-            self.connected = Some(app);
-            self.user = me;
+            self.connect(app)?;
         }
         let client = self.client.as_mut().expect("connected above");
         match card {
@@ -299,6 +311,15 @@ mod tests {
         println!("RAW_USER {}", raw["data"]["user"]);
         println!("ME {:?}", me_from_ready(&raw));
         assert!(me_from_ready(&raw).is_some());
+    }
+
+    /// Only connects; sends no status. Needs Discord open.
+    #[test]
+    #[ignore = "needs the Discord desktop app open"]
+    fn live_profile_is_known_while_nothing_plays() {
+        let mut p = Presence::new(crate::link::APP_ID);
+        assert_eq!(p.sync(None, None, false, 0, NOW), Ok(Step::Skip));
+        assert!(p.user.is_some());
     }
 
     fn card() -> Card {

@@ -105,7 +105,8 @@ pub struct Backdrop {
 /// Everything the main window draws, owned so the view needs no borrows.
 #[derive(Clone)]
 pub struct MainView {
-    pub track: Option<Track>, // position already advanced to now
+    pub track: Option<Track>, // position already advanced to now, or a Dota 2 match standing in for a track
+    pub match_clock: Option<String>, // set for a match, which has a clock instead of a progress bar
     pub cover: Option<Handle>,
     pub backdrop: Backdrop,
     pub sharing: bool,
@@ -210,6 +211,8 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
                     ..Default::default()
                 })
                 .into(),
+            // a match whose picture is still loading: the logo keeps the square from looking broken
+            None if v.match_clock.is_some() => container(mark()).center_x(side).center_y(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
             None => container(Space::new()).width(side).height(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
         };
         col = col.push(cover);
@@ -222,8 +225,9 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
             .spacing(2.0),
         );
         let ratio = if t.duration > 0.0 { (t.position / t.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        col = col.push(
-            column![
+        let progress: Element<'static, Message> = match &v.match_clock {
+            Some(clock) => label(clock.clone(), 12.0, SOFT, Font::DEFAULT),
+            None => column![
                 progress_bar(0.0..=1.0, ratio).girth(4).style(move |_| progress_bar::Style {
                     background: Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.22)),
                     bar: Background::Color(rgb(if paused { SOFT } else { INK })),
@@ -231,8 +235,10 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
                 }),
                 row![label(clock(t.position), 12.0, SOFT, Font::DEFAULT), Space::new().width(Length::Fill), label(clock(t.duration), 12.0, SOFT, Font::DEFAULT)],
             ]
-            .spacing(4.0),
-        );
+            .spacing(4.0)
+            .into(),
+        };
+        col = col.push(progress);
     }
 
     // foot: a hairline, then Settings and the sharing switch; the state sits above them, or in the middle when nothing plays

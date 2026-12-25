@@ -17,6 +17,7 @@ mod shell;
 mod source;
 mod style;
 mod tray;
+mod ui_dota;
 mod ui_main;
 mod ui_settings;
 
@@ -38,6 +39,7 @@ pub enum Message {
     Sharing(bool),
     Tab(ui_settings::Tab),
     SourceSearch(String),
+    Dota(dota::Msg),
 }
 
 struct App {
@@ -48,6 +50,7 @@ struct App {
     sharing: bool,
     tab: ui_settings::Tab,
     search: String, // the Sources search box
+    dota: dota::Setup,
 }
 
 /// Shown in the Settings preview when nothing is playing.
@@ -64,7 +67,8 @@ impl App {
         dota::start(prefs.settings.browser_token.clone());
         let (shell, open) = Shell::new();
         let (link, check) = Link::new(http.clone());
-        let app = App { prefs, player: Player::new(http), link, shell, sharing: true, tab: Default::default(), search: String::new() };
+        let dota = dota::Setup::check(&prefs.settings.sources.dota2.dir, &prefs.settings.browser_token);
+        let app = App { dota, prefs, player: Player::new(http), link, shell, sharing: true, tab: Default::default(), search: String::new() };
         let tasks = [open.map(Message::Shell), Task::done(Message::Player(player::Msg::Tick)), check.map(Message::Link)];
         (app, Task::batch(tasks))
     }
@@ -92,8 +96,12 @@ impl App {
                 self.search = q;
                 Task::none()
             }
+            Message::Dota(m) => self.on_dota(m),
             Message::Tab(t) => {
                 self.tab = t;
+                if matches!(t, ui_settings::Tab::Sources | ui_settings::Tab::Dota) {
+                    self.check_dota(); // the game may have moved, or the config been deleted, since the last look
+                }
                 // the editor is a menu page: opening it starts a blank status when none is open
                 if t == ui_settings::Tab::Editor && self.prefs.draft.is_none() {
                     self.prefs.update(prefs::Msg::Manual(ManualMsg::NewStatus)).map(Message::Prefs)
@@ -107,9 +115,56 @@ impl App {
                 Task::none()
             }
         };
+        let game = self.live_match();
+        let hero = self.player.sync_hero(game.as_ref().map(|m| m.hero.as_str())).map(Message::Player);
         let profile = self.link.sync(&self.player, &self.prefs.settings, self.sharing).map(Message::Link);
-        self.shell.sync_tray(self.player.live_track(), self.sharing, self.link.showing(self.sharing));
-        Task::batch([task, profile])
+        self.shell.sync_tray(game.map(|m| m.track()).or_else(|| self.player.live_track()), self.sharing, self.link.showing(self.sharing));
+        Task::batch([task, hero, profile])
+    }
+
+    /// The Dota 2 match on now, unless matches are switched off. It comes before music, and the main menu after, as on Discord.
+    fn live_match(&self) -> Option<dota::Match> {
+        let s = &self.prefs.settings;
+        dota::live().filter(|m| !s.ignore_dota && (!m.is_menu() || (s.dota_look().menu && self.player.live_track().is_none())))
+    }
+
+    fn check_dota(&mut self) {
+        self.dota = dota::Setup::check(&self.prefs.settings.sources.dota2.dir, &self.prefs.settings.browser_token);
+    }
+
+    fn on_dota(&mut self, msg: dota::Msg) -> Task<Message> {
+        match msg {
+            dota::Msg::Browse => {
+                let Some(id) = self.shell.settings_id() else { return Task::none() };
+                let start = [Some(self.prefs.settings.sources.dota2.dir.clone().into()), self.dota.found.clone()].into_iter().flatten().find(|p: &std::path::PathBuf| p.is_dir());
+                // opened from the window's own thread, which macOS requires, and kept on top of Settings
+                window::run(id, move |w| {
+                    let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose the Dota 2 folder").set_parent(&w);
+                    if let Some(dir) = start {
+                        dialog = dialog.set_directory(dir);
+                    }
+                    dialog.pick_folder()
+                })
+                .then(|picked| Task::perform(picked, |f| Message::Dota(dota::Msg::Picked(f.map(|f| f.path().to_path_buf())))))
+            }
+            dota::Msg::Picked(None) => Task::none(),
+            dota::Msg::Picked(Some(picked)) => match dota::game_root(&picked) {
+                Some(root) => {
+                    let task = self.on_prefs(prefs::Msg::Edit(Edit::DotaDir(root.display().to_string())));
+                    self.check_dota();
+                    task
+                }
+                // the folder in use stays as it was
+                None => {
+                    self.dota.bad_pick = Some(picked);
+                    Task::none()
+                }
+            },
+            dota::Msg::WriteConfig => {
+                self.dota.cfg = dota::write_cfg(&self.prefs.settings.sources.dota2.dir, &self.prefs.settings.browser_token);
+                Task::none()
+            }
+        }
     }
 
     fn on_prefs(&mut self, msg: prefs::Msg) -> Task<Message> {
@@ -134,8 +189,14 @@ impl App {
         let s = &self.prefs.settings;
         let now = manual::now_ms();
         let shown = presence::manual_show(s, self.player.live_track().is_some(), now, &self.link.app_info()).map(|(_, card)| card);
-        let track = self.player.live_track().unwrap_or_else(sample);
-        let art = self.player.art_for(&track);
+        // a source's page previews what plays there now, or the sample
+        let here = |t: &Track| !matches!(self.tab, ui_settings::Tab::Source(key) if key != browser::source_of(&t.title));
+        let track = self.player.live_track().filter(here).unwrap_or_else(sample);
+        let game = dota::live().filter(|m| !m.is_menu()); // the sample shows more than the menu would
+        let art = match self.tab {
+            ui_settings::Tab::Dota => self.player.hero_art().filter(|_| game.is_some()),
+            _ => self.player.art_for(&track),
+        };
         ui_settings::Ctx {
             settings: s.clone(),
             tab: self.tab,
@@ -143,6 +204,9 @@ impl App {
             manual: shown,
             showing: s.manual.describe(),
             draft: self.prefs.draft.clone(),
+            dota: self.dota.clone(),
+            reports: dota::reports(),
+            game: game.unwrap_or_else(|| dota::Match::sample(now)),
             app: self.link.app_info(),
             lookup: self.player.shown_lookup(&track, s),
             cover: art.map(|a| a.handle.clone()),
@@ -161,10 +225,19 @@ impl App {
             Win::Settings => ui_settings::view(self.settings_ctx()),
             Win::Logs => shell::logs_view(&self.shell.log_text).map(Message::Shell),
             Win::Main => {
-                let track = self.player.live_track();
-                let cover = track.as_ref().and_then(|t| self.player.art_for(t)).map(|a| a.handle.clone());
+                let game = self.live_match();
+                let match_clock = game.as_ref().map(|m| m.clock_text(manual::now_ms()));
+                let (track, art) = match game {
+                    Some(m) => (Some(m.track()), self.player.hero_art()),
+                    None => {
+                        let track = self.player.live_track();
+                        let art = track.as_ref().and_then(|t| self.player.art_for(t));
+                        (track, art)
+                    }
+                };
+                let cover = art.map(|a| a.handle.clone());
                 let status = ui_main::status(self.sharing, track.as_ref(), self.link.down, self.link.friends.as_deref());
-                ui_main::view(ui_main::MainView { track, cover, backdrop: self.player.backdrop(), sharing: self.sharing, status })
+                ui_main::view(ui_main::MainView { track, match_clock, cover, backdrop: self.player.backdrop(), sharing: self.sharing, status })
             }
         }
     }

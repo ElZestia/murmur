@@ -53,12 +53,21 @@ pub struct Shell {
     pub log_text: text_editor::Content, // the Logs window's text, kept in step with the log
 }
 
+/// The title bar icon. Made small here, since Windows shrinks a large one roughly.
+fn window_icon() -> Option<window::Icon> {
+    let side = if cfg!(windows) { 32 } else { 128 };
+    let img = image::load_from_memory(include_bytes!("../packaging/icon.png")).ok()?;
+    let small = img.resize_exact(side, side, image::imageops::FilterType::Lanczos3).into_rgba8();
+    window::icon::from_rgba(small.into_raw(), side, side).ok()
+}
+
 fn window_settings(size: (f32, f32), min: Option<(f32, f32)>) -> window::Settings {
     window::Settings {
         size: iced::Size::new(size.0, size.1),
         resizable: true,
         min_size: min.map(|m| iced::Size::new(m.0, m.1)),
         exit_on_close_request: false,
+        icon: window_icon(),
         ..Default::default()
     }
 }
@@ -84,6 +93,11 @@ impl Shell {
 
     pub fn subscription() -> Subscription<Msg> {
         Subscription::batch([time::every(Duration::from_millis(200)).map(|_| Msg::TrayPoll), window::close_requests().map(Msg::CloseRequested)])
+    }
+
+    /// The Settings window, so a system window can open on top of it.
+    pub fn settings_id(&self) -> Option<window::Id> {
+        self.settings
     }
 
     pub fn which(&self, id: window::Id) -> Win {
@@ -210,5 +224,13 @@ impl Shell {
             self.logs = None;
         }
         window::close(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_carry_the_icon() {
+        assert!(super::window_icon().is_some());
     }
 }

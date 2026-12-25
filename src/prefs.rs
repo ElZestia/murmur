@@ -3,7 +3,7 @@
 use crate::link::APP_ID;
 use crate::manual::{self, Draft, Field, ManualPreset};
 use crate::settings::{self, Edit, Settings};
-use crate::{browser, logs};
+use crate::{browser, dota, logs};
 use iced::Task;
 use std::path::PathBuf;
 
@@ -64,6 +64,7 @@ impl Prefs {
                 // the old token stops working at once; the extension needs the new one pasted in
                 self.settings.browser_token = browser::new_token();
                 browser::set_token(self.settings.browser_token.clone());
+                dota::set_token(self.settings.browser_token.clone());
                 self.save();
                 logs::push("Made a new browser token. Paste the new one from Settings into the extension.");
                 Task::none()

@@ -16,11 +16,16 @@ serde_json = "1"
 getrandom = "0.3"
 tokio = { version = "1", features = ["rt"] }
 tray-icon = "0.28"
+rfd = "0.18"
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.101", features = ["Media_Control", "Foundation", "System_UserProfile"] }
 
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1" # puts the icon and version details in the exe
+
 [dev-dependencies]
+iced_test = "0.14"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [profile.release]

@@ -222,6 +222,11 @@ pub fn page_for(title: &str) -> Option<Playing> {
     (p.track.title == title && current(&p.track, *at).is_some()).then(|| p.clone())
 }
 
+/// The settings key of the source a track plays from: its site, or the desktop app when no page reports it.
+pub fn source_of(title: &str) -> &'static str {
+    page_for(title).map_or(crate::settings::DESKTOP, |p| site_key(&p.source))
+}
+
 /// The JPEG thumbnail of a YouTube watch page, for when the browser's artwork cannot be read. `None` for other links.
 pub fn video_thumbnail(url: &str) -> Option<String> {
     let query = url.split_once('?')?.1;

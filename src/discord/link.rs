@@ -3,12 +3,11 @@
 use crate::discord::{Me, Presence, Shown};
 use crate::logs;
 use crate::media::player::Player;
-use crate::presence::{self, AppCheck, AppInfo};
+use crate::presence::{self, AppCheck, AppInfo, Card};
 use crate::settings::Settings;
-use crate::media::cover;
-use crate::sources::desktop::apple_music;
+use crate::media::cover::{self, Lookup};
 use crate::sources::games::dota;
-use crate::sources;
+use crate::sources::{self, Track};
 use iced::Task;
 use iced::widget::image::Handle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -44,6 +43,29 @@ pub struct Link {
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+}
+
+/// What Discord should show now. A track without a card clears the status.
+struct Choice {
+    track: Option<Track>, // for a match or a saved status, a stand-in that tells the sender when it changes
+    card: Option<Card>,
+    settings: Settings, // the ones the card was made with
+}
+
+/// A match comes first, then a saved status, then the track. Dota's main menu waits until nothing else shows.
+/// Only a track follows its source's options, so a match is given `settings` as they are.
+fn choose(live: Option<Track>, game: Option<dota::Match>, settings: &Settings, app: &AppInfo, now: i64, lookup: impl Fn(&Track, &Settings) -> Lookup) -> Choice {
+    let options = settings.dota_options();
+    let game = game.filter(|m| settings.shows(dota::KEY) && (options.menu || !m.is_menu()));
+    let show = |m: &dota::Match| dota::show(m, &options, now);
+    let other = game.as_ref().filter(|m| !m.is_menu()).map(show).or_else(|| presence::manual_show(settings, live.is_some(), now, app));
+    let Some((track, card)) = other.or_else(|| game.as_ref().filter(|_| live.is_none()).map(show)) else {
+        let settings = live.as_ref().map_or_else(|| settings.clone(), |t| settings.for_source(t.source));
+        // every track shows under the one app; the small image says which service it plays from
+        let card = live.as_ref().and_then(|t| presence::build(t, &settings, &lookup(t, &settings), app, &sources::info(t.source).service()));
+        return Choice { track: live, card, settings };
+    };
+    Choice { track: Some(track), card: Some(card), settings: settings.clone() }
 }
 
 impl Link {
@@ -90,34 +112,16 @@ impl Link {
     }
 
     fn sync_presence(&mut self, player: &Player, settings: &Settings, sharing: bool) {
-        let live = player.live_track().filter(|_| sharing);
-        // every track shows under the one app; the small image says which service it plays from
-        let key = live.as_ref().map_or(apple_music::KEY, |t| t.source);
-        let source = sources::info(key).service();
-        let settings = &settings.for_source(key);
-        let app = self.app_info();
         // a dropped connection waits before it tries again, so a closed Discord is not hammered
         if self.down && Instant::now() < self.retry_at {
             return;
         }
         let now = now_ms();
-        // a saved status stands in for the track while it applies; its own track tells the sender when it changes
-        // a running Dota match wins over both
-        // the main menu waits until nothing else shows
-        let options = settings.dota_options();
-        let game = dota::live().filter(|m| sharing && settings.shows(dota::KEY) && (options.menu || !m.is_menu()));
-        let show = |m: &dota::Match| dota::show(m, &options, now);
-        let dota = game.as_ref().filter(|m| !m.is_menu()).map(show);
-        let (live, card) = match dota.or_else(|| presence::manual_show(settings, live.is_some(), now, &app)) {
-            Some((track, card)) => (Some(track), Some(card)),
-            None if live.is_none() && game.is_some() => game.as_ref().map(show).unzip(),
-            None => {
-                let card = live.as_ref().and_then(|t| presence::build(t, settings, &player.shown_lookup(t, settings), &app, &source));
-                (live, card)
-            }
-        };
+        let live = player.live_track().filter(|_| sharing);
+        let game = dota::live().filter(|_| sharing);
+        let Choice { track: live, card, settings } = choose(live, game, settings, &self.app_info(), now, |t, s| player.shown_lookup(t, s));
         let next = match (&live, &card) {
-            (Some(t), Some(c)) => Some(Shown::new(t, settings, c, now)),
+            (Some(t), Some(c)) => Some(Shown::new(t, &settings, c, now)),
             _ => None,
         };
         let waited = live.as_ref().and_then(|t| player.lookup_wait(t));
@@ -157,6 +161,7 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{Detail, Edit, apply};
 
     fn link() -> Link {
         Link::new(reqwest::Client::new()).0
@@ -185,5 +190,40 @@ mod tests {
         l.profile = Some(Profile { me: me("a"), avatar: None, retry_at: Instant::now() });
         let _ = l.update(Msg::Profile { me: me("b"), avatar: Some(vec![1]) });
         assert!(l.profile.as_ref().unwrap().avatar.is_none());
+    }
+
+    fn song(source: &'static str) -> Track {
+        Track { title: "Song".into(), artist: "Artist".into(), album: "Album".into(), duration: 100.0, source, ..Default::default() }
+    }
+
+    fn chosen(live: Option<Track>, game: Option<dota::Match>, s: &Settings) -> Choice {
+        choose(live, game, s, &link().app_info(), 1_000_000, |_, _| Lookup::default())
+    }
+
+    #[test]
+    fn a_match_ignores_the_options_of_the_music_source() {
+        let mut s = Settings::default();
+        for key in ["apple-music", "netflix"] {
+            apply(&mut s, Edit::OverrideGlobal(key, true));
+            apply(&mut s, Edit::For(key, Box::new(Edit::Detail(Detail::ServiceOnly))));
+        }
+        let game = dota::Match::sample(1_000_000);
+        let preview = dota::show(&game, &s.dota_options(), 1_000_000).1;
+        for live in [None, Some(song("netflix"))] {
+            assert_eq!(chosen(live, Some(game.clone()), &s).card.as_ref(), Some(&preview), "Discord gets the card Settings previews");
+        }
+        // the track itself still follows its source
+        assert_eq!(chosen(Some(song("netflix")), None, &s).card.unwrap().lines[0], "Netflix");
+        assert_eq!(chosen(Some(song("youtube")), None, &s).card.unwrap().lines[0], "Song");
+    }
+
+    #[test]
+    fn a_match_wins_over_a_song_unless_it_is_switched_off() {
+        let mut s = Settings::default();
+        let game = || Some(dota::Match::sample(1_000_000));
+        assert_eq!(chosen(Some(song("youtube")), game(), &s).card.unwrap().source.name, "Dota 2");
+        apply(&mut s, Edit::Show(dota::KEY, false));
+        assert_eq!(chosen(Some(song("youtube")), game(), &s).card.unwrap().source.name, "YouTube");
+        assert!(chosen(None, game(), &s).card.is_none());
     }
 }

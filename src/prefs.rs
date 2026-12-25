@@ -7,11 +7,15 @@ use crate::{browser, dota, logs};
 use iced::Task;
 use std::path::PathBuf;
 
+/// The extension's zip in the newest release.
+const EXTENSION_URL: &str = "https://github.com/ElZestia/murmur/releases/latest/download/murmur-browser-extension.zip";
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     Edit(Edit),
     CopyToken,
     NewToken,
+    GetExtension,
     Manual(ManualMsg),
 }
 
@@ -67,6 +71,12 @@ impl Prefs {
                 dota::set_token(self.settings.browser_token.clone());
                 self.save();
                 logs::push("Made a new browser token. Paste the new one from Settings into the extension.");
+                Task::none()
+            }
+            Msg::GetExtension => {
+                if let Err(e) = open::that_detached(EXTENSION_URL) {
+                    logs::push(&format!("Could not open the browser: {e}. Download the extension from {EXTENSION_URL}"));
+                }
                 Task::none()
             }
             Msg::Manual(m) => self.manual(m),

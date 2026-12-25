@@ -558,8 +558,21 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         pill("Make new token", Message::Prefs(Pref::NewToken)),
     ]
     .spacing(8);
+    let step = |name: &str, help: &str| field(name, text(help.to_string()).size(13).color(rgb(INK)).width(Length::Fill).into());
+    let install_sec = section(
+        "Install the extension",
+        vec![
+            note("Works in Chrome, Edge and Brave. You only need to do this once.", false),
+            field("1. Download", pill("Download extension", Message::Prefs(Pref::GetExtension))),
+            step("2. Unzip", "Unzip it into a folder you will keep. The browser loads the extension from there."),
+            step("3. Extensions page", "Open chrome://extensions, edge://extensions or brave://extensions, and turn on Developer mode."),
+            step("4. Load it", "Press Load unpacked and choose the unzipped folder."),
+            step("5. Connect it", "Copy the token below. On the extension's card, open Details, then Extension options. Paste the token and press Save."),
+            step("6. Choose sites", "Crunchyroll, Netflix and Prime Video are off at first. Tick the ones you want in the extension's options."),
+        ],
+    );
     let browser_sec = section(
-        "Browser extension",
+        "Token",
         vec![
             field("Token", text_input("", &s.browser_token).size(12).style(text_input_style).into()),
             field("", token_buttons.into()),
@@ -595,7 +608,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
             None => vec![section("Status editor", vec![note("No status is open. Use New status or Edit in Custom status.", false)])],
         },
         Tab::Sources => vec![sources],
-        Tab::Browser => vec![back_to_sources(), browser_sec],
+        Tab::Browser => vec![back_to_sources(), install_sec, browser_sec],
         Tab::Dota => crate::ui_dota::page(s, &ctx.dota, ctx.reports, &ctx.game),
         Tab::Source(key) => source_page(key, &ctx),
         Tab::Lookup => vec![lookup_section, cover_section(s)],
@@ -802,6 +815,13 @@ mod tests {
         assert!(matches!(click(ctx(Tab::Dota, Cfg::Outdated), "Update config")[..], [Message::Dota(Msg::WriteConfig)]));
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx(Tab::Dota, Cfg::NoFolder)));
         assert!(ui.find("Create config").is_err(), "no config before a folder is chosen");
+    }
+
+    #[test]
+    fn the_extension_page_offers_the_download_and_the_token() {
+        use crate::dota::Cfg;
+        assert!(matches!(click(ctx(Tab::Browser, Cfg::NoFolder), "Download extension")[..], [Message::Prefs(Pref::GetExtension)]));
+        assert!(matches!(click(ctx(Tab::Browser, Cfg::NoFolder), "Copy")[..], [Message::Prefs(Pref::CopyToken)]));
     }
 
     #[test]

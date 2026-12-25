@@ -1,9 +1,30 @@
-//! The night look's widget styles: Ribbon's two-in-the-morning colours, one amber accent.
+//! The night look: fonts, palette and widget styles. Ribbon's two-in-the-morning colours, one amber accent.
 
-use crate::ui_main::{rgb, ACCENT, ACCENT_INK, INK, OFF, PAPER2, PAPER3, RULE};
+use iced::font::{Family, Weight};
 use iced::widget::overlay::menu;
 use iced::widget::{checkbox, pick_list, text_input, toggler};
-use iced::{Background, Border, Color, Shadow, Theme};
+use iced::{Background, Border, Color, Font, Shadow, Theme};
+
+// Bundled Schibsted Grotesk (SIL OFL 1.1, see assets/fonts/OFL.txt).
+pub const FONT_REGULAR: &[u8] = include_bytes!("../../assets/fonts/SchibstedGrotesk-Regular.ttf");
+pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/SchibstedGrotesk-SemiBold.ttf");
+pub const FAMILY: &str = "Schibsted Grotesk";
+pub const SEMIBOLD: Font = Font { family: Family::Name(FAMILY), weight: Weight::Semibold, ..Font::DEFAULT };
+
+pub const INK: [u8; 3] = [0xF4, 0xF1, 0xEC];
+pub const SOFT: [u8; 3] = crate::media::color::SOFT;
+pub const OFF: [u8; 3] = crate::media::color::OFF;
+pub const RED: [u8; 3] = [0xFF, 0x8A, 0x7E]; // Discord isn't open
+pub const ACCENT: [u8; 3] = [0xED, 0xB9, 0x80]; // the one lit thing: sharing on, focus, selection
+pub const ACCENT_INK: [u8; 3] = [0x20, 0x13, 0x07];
+pub const PAPER: [u8; 3] = [0x14, 0x10, 0x12];
+pub const PAPER2: [u8; 3] = [0x1D, 0x19, 0x1B];
+pub const PAPER3: [u8; 3] = [0x26, 0x20, 0x1F];
+pub const RULE: [u8; 3] = [0x2C, 0x28, 0x2A];
+
+pub fn rgb(c: [u8; 3]) -> Color {
+    Color::from_rgb8(c[0], c[1], c[2])
+}
 
 /// A control's 1px outline: brighter when hovered, amber when it has focus.
 fn outline(color: [u8; 3]) -> Border {
@@ -76,5 +97,13 @@ pub fn toggler_style(_: &Theme, status: toggler::Status) -> toggler::Style {
         text_color: Some(rgb(INK)),
         border_radius: None,
         padding_ratio: 0.2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn family_is_the_bundled_font_name() {
+        assert_eq!(super::FAMILY, "Schibsted Grotesk");
     }
 }

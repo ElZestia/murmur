@@ -1,13 +1,14 @@
 //! The Discord side: the connection and what it shows, the logged-in profile and the built-in app.
 
-use crate::browser;
 use crate::discord::{Me, Presence, Shown};
-use crate::dota;
 use crate::logs;
-use crate::player::Player;
+use crate::media::player::Player;
 use crate::presence::{self, AppCheck, AppInfo};
 use crate::settings::Settings;
-use crate::cover;
+use crate::media::cover;
+use crate::sources::desktop::apple_music;
+use crate::sources::games::dota;
+use crate::sources;
 use iced::Task;
 use iced::widget::image::Handle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -91,10 +92,9 @@ impl Link {
     fn sync_presence(&mut self, player: &Player, settings: &Settings, sharing: bool) {
         let live = player.live_track().filter(|_| sharing);
         // every track shows under the one app; the small image says which service it plays from
-        let page = live.as_ref().and_then(|t| browser::page_for(&t.title));
-        let source = presence::service(page.as_ref().map_or("music.apple.com", |p| p.source.as_str()));
-        let own = settings.for_source(page.as_ref().map_or(crate::settings::DESKTOP, |p| browser::site_key(&p.source)));
-        let settings = &own;
+        let key = live.as_ref().map_or(apple_music::KEY, |t| t.source);
+        let source = sources::info(key).service();
+        let settings = &settings.for_source(key);
         let app = self.app_info();
         // a dropped connection waits before it tries again, so a closed Discord is not hammered
         if self.down && Instant::now() < self.retry_at {
@@ -104,9 +104,9 @@ impl Link {
         // a saved status stands in for the track while it applies; its own track tells the sender when it changes
         // a running Dota match wins over both
         // the main menu waits until nothing else shows
-        let look = settings.dota_look();
-        let game = dota::live().filter(|m| sharing && !settings.ignore_dota && (look.menu || !m.is_menu()));
-        let show = |m: &dota::Match| dota::show(m, &look, now);
+        let options = settings.dota_options();
+        let game = dota::live().filter(|m| sharing && settings.shows(dota::KEY) && (options.menu || !m.is_menu()));
+        let show = |m: &dota::Match| dota::show(m, &options, now);
         let dota = game.as_ref().filter(|m| !m.is_menu()).map(show);
         let (live, card) = match dota.or_else(|| presence::manual_show(settings, live.is_some(), now, &app)) {
             Some((track, card)) => (Some(track), Some(card)),

@@ -1,9 +1,11 @@
 //! The settings the user edits: the values, their file, the browser token and the saved custom statuses.
 
-use crate::link::APP_ID;
-use crate::manual::{self, Draft, Field, ManualPreset};
+use crate::discord::link::APP_ID;
+use crate::presence::manual::{self, Draft, Field, ManualPreset};
 use crate::settings::{self, Edit, Settings};
-use crate::{browser, dota, logs};
+use crate::logs;
+use crate::sources::browser;
+use crate::sources::games::dota;
 use iced::Task;
 use std::path::PathBuf;
 

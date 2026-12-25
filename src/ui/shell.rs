@@ -1,8 +1,8 @@
 //! The tray icon and the app's windows: opening, focusing, hiding to the tray and closing.
 
 use crate::logs;
-use crate::source::Track;
-use crate::tray::{self, Tray};
+use crate::sources::Track;
+use crate::ui::tray::{self, Tray};
 use iced::widget::text_editor;
 use iced::{Element, Length, Subscription, Task, time, window};
 use std::time::Duration;
@@ -56,7 +56,7 @@ pub struct Shell {
 /// The title bar icon. Made small here, since Windows shrinks a large one roughly.
 fn window_icon() -> Option<window::Icon> {
     let side = if cfg!(windows) { 32 } else { 128 };
-    let img = image::load_from_memory(include_bytes!("../packaging/icon.png")).ok()?;
+    let img = image::load_from_memory(include_bytes!("../../packaging/icon.png")).ok()?;
     let small = img.resize_exact(side, side, image::imageops::FilterType::Lanczos3).into_rgba8();
     window::icon::from_rgba(small.into_raw(), side, side).ok()
 }

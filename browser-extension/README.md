@@ -16,4 +16,4 @@ The app must be running. Keep the port 47831 free on this computer.
 
 ## Adding a site
 
-Each site's reading code is one file in `sites/`. It defines `SITE` (see the top of `content.js`). Add the file, a `content_scripts` entry in `manifest.json` that loads it before `content.js`, and the site's host in `SOURCE_PREF` in `background.js`.
+Each site's reading code is one file in `sites/`. It defines `SITE` (see the top of `content.js`). Add the file, a `content_scripts` entry in `manifest.json` that loads it before `content.js`, and the site's host in `SOURCE_PREF` in `background.js`. In the app, add a file for the site in `src/sources/browser/sites/` and name it in that folder's `mod.rs`.

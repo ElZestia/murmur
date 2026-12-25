@@ -1,31 +1,14 @@
 //! Main window: the current track over its blurred cover, the sharing state and the Show on Discord switch.
 
-use crate::color::PLUM;
-use crate::source::Track;
-use crate::shell;
+use crate::media::color::PLUM;
+use crate::sources::Track;
+use crate::ui::shell;
+use crate::ui::theme::{ACCENT, INK, PAPER3, RED, SEMIBOLD, SOFT, rgb, toggler_style};
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
-use iced::font::{Family, Weight};
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, image, progress_bar, responsive, row, stack, text, toggler, Space};
 use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Shadow, Size, Vector};
-
-// Bundled Schibsted Grotesk (SIL OFL 1.1, see assets/fonts/OFL.txt).
-pub const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf");
-pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf");
-pub const FAMILY: &str = "Schibsted Grotesk";
-pub const SEMIBOLD: Font = Font { family: Family::Name(FAMILY), weight: Weight::Semibold, ..Font::DEFAULT };
-
-pub const INK: [u8; 3] = [0xF4, 0xF1, 0xEC];
-pub const SOFT: [u8; 3] = crate::color::SOFT;
-pub const OFF: [u8; 3] = crate::color::OFF;
-pub const RED: [u8; 3] = [0xFF, 0x8A, 0x7E]; // Discord isn't open
-pub const ACCENT: [u8; 3] = [0xED, 0xB9, 0x80]; // the one lit thing: sharing on, focus, selection
-pub const ACCENT_INK: [u8; 3] = [0x20, 0x13, 0x07];
-pub const PAPER: [u8; 3] = [0x14, 0x10, 0x12];
-pub const PAPER2: [u8; 3] = [0x1D, 0x19, 0x1B];
-pub const PAPER3: [u8; 3] = [0x26, 0x20, 0x1F];
-pub const RULE: [u8; 3] = [0x2C, 0x28, 0x2A];
 
 const PAD: f32 = 16.0;
 /// The card stops widening here, so a large window doesn't stretch the cover and the progress bar.
@@ -33,10 +16,6 @@ const MAX_W: f32 = 480.0;
 /// The height everything but the cover needs: title, artist, progress, status, switch row and gaps.
 const RESERVED_H: f32 = 256.0;
 const MIN_COVER: f32 = 96.0;
-
-pub fn rgb(c: [u8; 3]) -> Color {
-    Color::from_rgb8(c[0], c[1], c[2])
-}
 
 /// Which sentence and dot the status line shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,7 +226,7 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
         .on_press(Message::Shell(shell::Msg::OpenSettings))
         .padding([6.0, 2.0])
         .style(|_, status| button::Style { text_color: rgb(if status == button::Status::Hovered { INK } else { SOFT }), ..Default::default() });
-    let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(crate::style::toggler_style)]
+    let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(toggler_style)]
         .spacing(12.0)
         .align_y(Vertical::Center);
     let controls = row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center);
@@ -290,7 +269,7 @@ mod tests {
     use super::*;
 
     fn song(paused: bool) -> Track {
-        Track { title: "Getting Older".into(), artist: "Billie Eilish".into(), album: "Happier Than Ever".into(), duration: 244.0, position: 134.0, paused }
+        Track { title: "Getting Older".into(), artist: "Billie Eilish".into(), album: "Happier Than Ever".into(), duration: 244.0, position: 134.0, paused, ..Default::default() }
     }
 
     #[test]

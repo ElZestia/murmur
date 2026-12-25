@@ -1,10 +1,12 @@
 //! What is playing and its cover: polling, the iTunes lookup, the downloaded art and the window backdrop fade.
 
-use crate::cover::{self, Lookup};
+use crate::logs;
+use crate::media::color;
+use crate::media::cover::{self, Lookup};
 use crate::settings::Settings;
-use crate::source::{self, Track};
-use crate::ui_main::Backdrop;
-use crate::{browser, color, logs};
+use crate::sources::games::dota;
+use crate::sources::{self, Track, browser};
+use crate::ui::main_window::Backdrop;
 use iced::widget::image::Handle;
 use iced::{Subscription, Task, time, window};
 use std::collections::HashMap;
@@ -78,15 +80,6 @@ pub struct Player {
     fade_start: Option<Instant>,
 }
 
-/// A playing browser track wins; otherwise Apple Music; otherwise a paused browser track.
-fn pick_track(ignore_desktop: bool, disabled_sites: &[String]) -> Option<Track> {
-    let web = || browser::now_playing(disabled_sites);
-    if ignore_desktop {
-        return web();
-    }
-    web().filter(|t| !t.paused).or_else(source::now_playing).or_else(web)
-}
-
 /// Downloads a cover the window can draw. The browser's artwork may be AVIF, which this build cannot decode,
 /// so when it cannot be read the video's JPEG thumbnail is tried instead.
 async fn download_cover(client: reqwest::Client, url: String, fallback: Option<String>) -> Option<Vec<u8>> {
@@ -141,8 +134,8 @@ impl Player {
         match msg {
             // osascript / WinRT calls block, so keep them off the UI thread
             Msg::Tick => {
-                let (ignore_desktop, disabled) = (settings.ignore_desktop, settings.disabled_sites.clone());
-                Task::perform(async move { tokio::task::spawn_blocking(move || pick_track(ignore_desktop, &disabled)).await.ok().flatten() }, Msg::Polled)
+                let off: Vec<&str> = sources::tracks().map(|i| i.key).filter(|k| !settings.shows(k)).collect();
+                Task::perform(async move { tokio::task::spawn_blocking(move || sources::now_playing(&off)).await.ok().flatten() }, Msg::Polled)
             }
             Msg::Polled(track) => self.on_polled(track, settings),
             Msg::Found { key, query, lookup, bytes } => {
@@ -192,7 +185,7 @@ impl Player {
         let Some(h) = self.hero.as_mut().filter(|h| h.art.is_none() && h.retry_at <= now) else { return Task::none() };
         h.retry_at = now + Duration::from_secs(15);
         let name = h.name.clone();
-        Task::perform(cover::fetch_bytes(self.http.clone(), crate::dota::hero_image(&name)), move |bytes| Msg::Hero { name: name.clone(), bytes })
+        Task::perform(cover::fetch_bytes(self.http.clone(), dota::hero_image(&name)), move |bytes| Msg::Hero { name: name.clone(), bytes })
     }
 
     pub fn hero_art(&self) -> Option<&Art> {
@@ -429,15 +422,15 @@ mod tests {
 
     #[test]
     fn a_youtube_page_without_artwork_falls_back_to_the_video_thumbnail() {
-        let track = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
-        let page = |thumbnail: &str| browser::Playing { track: track.clone(), thumbnail: thumbnail.into(), url: "https://music.youtube.com/watch?v=abc".into(), source: String::new() };
+        let track = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
+        let page = |thumbnail: &str| browser::Playing { track: track.clone(), thumbnail: thumbnail.into(), url: "https://music.youtube.com/watch?v=abc".into() };
         assert_eq!(page_lookup(&page("https://lh3.googleusercontent.com/x")).cover.as_deref(), Some("https://lh3.googleusercontent.com/x"));
         assert_eq!(page_lookup(&page("")).cover.as_deref(), Some("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
     }
 
     #[test]
     fn a_cover_without_a_picture_is_not_shown_to_discord() {
-        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         let s = Settings { store: "us".into(), ..Settings::default() };
         let mut p = Player::new(reqwest::Client::new());
         p.track = Some(song.clone());
@@ -451,7 +444,7 @@ mod tests {
     fn only_the_playing_tracks_art_is_kept() {
         let mut png = Vec::new();
         image::RgbaImage::new(2, 2).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let song = |title: &str| Track { title: title.into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = |title: &str| Track { title: title.into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         let mut p = Player::new(reqwest::Client::new());
         for t in ["one", "two", "three"] {
             p.track = Some(song(t));
@@ -465,7 +458,7 @@ mod tests {
     #[test]
     fn a_lookup_wait_is_reported_only_for_the_track_being_looked_up() {
         let mut p = Player::new(reqwest::Client::new());
-        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false };
+        let song = Track { title: "A".into(), artist: "B".into(), album: "C".into(), duration: 10.0, position: 0.0, paused: false, ..Default::default() };
         assert_eq!(p.lookup_wait(&song), None);
         p.pending = Some((song.key(), Instant::now()));
         assert!(p.lookup_wait(&song).is_some());

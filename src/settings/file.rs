@@ -5,7 +5,11 @@ use crate::sources::games::dota;
 use std::path::{Path, PathBuf};
 
 /// Settings file: ~/Library/Application Support on macOS, ~/.config elsewhere, %APPDATA% on Windows.
+/// The portable build keeps it beside the exe instead.
 pub fn default_path() -> Option<PathBuf> {
+    if cfg!(feature = "portable") {
+        return Some(portable_path(&std::env::current_exe().ok()?));
+    }
     let dir = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?)
     } else {
@@ -18,6 +22,11 @@ pub fn default_path() -> Option<PathBuf> {
         let _ = std::fs::rename(&old, dir.join("murmur"));
     }
     Some(dir.join("murmur").join("settings.json"))
+}
+
+/// Named after Murmur, because a portable exe may sit in a folder with other files, such as Downloads.
+pub(super) fn portable_path(exe: &Path) -> PathBuf {
+    exe.with_file_name("murmur-settings.json")
 }
 
 /// Moves `own_looks`, `dota_look` and `dota_dir` into `sources`. Dota 2 keeps the status it had.

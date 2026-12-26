@@ -55,6 +55,10 @@ pub struct Shell {
 
 /// The title bar icon. Made small here, since Windows shrinks a large one roughly.
 fn window_icon() -> Option<window::Icon> {
+    // macOS windows have no icon, and making one takes half a second in a debug build
+    if cfg!(target_os = "macos") {
+        return None;
+    }
     let side = if cfg!(windows) { 32 } else { 128 };
     let img = image::load_from_memory(include_bytes!("../../packaging/icon.png")).ok()?;
     let small = img.resize_exact(side, side, image::imageops::FilterType::Lanczos3).into_rgba8();
@@ -230,7 +234,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn windows_carry_the_icon() {
-        assert!(super::window_icon().is_some());
+    fn windows_carry_the_icon_where_the_system_shows_it() {
+        assert_eq!(super::window_icon().is_some(), !cfg!(target_os = "macos"));
     }
 }

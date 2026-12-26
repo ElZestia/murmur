@@ -3,8 +3,8 @@
 use crate::logs;
 use crate::sources::Track;
 use crate::ui::tray::{self, Tray};
-use iced::widget::text_editor;
-use iced::{Element, Length, Subscription, Task, time, window};
+use iced::widget::{container, text_editor};
+use iced::{Element, Length, Padding, Subscription, Task, time, window};
 use std::time::Duration;
 use tray_icon::menu::MenuEvent;
 
@@ -14,6 +14,9 @@ const MAIN_MIN: (f32, f32) = (320.0, 420.0); // a small cover, the track, progre
 const SETTINGS_SIZE: (f32, f32) = (940.0, 560.0);
 const SETTINGS_MIN: (f32, f32) = (940.0, 420.0); // the sidebar, the form and the preview column need this width
 const LOGS_SIZE: (f32, f32) = (520.0, 420.0);
+/// The strip at the top of each window that macOS draws its buttons over. Backgrounds run under it, content starts below.
+/// Other systems keep their own title bar, outside the window's content.
+pub const TITLEBAR: f32 = if cfg!(target_os = "macos") { 28.0 } else { 0.0 };
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -67,18 +70,21 @@ fn window_icon() -> Option<window::Icon> {
 
 fn window_settings(size: (f32, f32), min: Option<(f32, f32)>) -> window::Settings {
     window::Settings {
-        size: iced::Size::new(size.0, size.1),
+        size: iced::Size::new(size.0, size.1 + TITLEBAR),
         resizable: true,
-        min_size: min.map(|m| iced::Size::new(m.0, m.1)),
+        min_size: min.map(|m| iced::Size::new(m.0, m.1 + TITLEBAR)),
         exit_on_close_request: false,
         icon: window_icon(),
+        #[cfg(target_os = "macos")]
+        platform_specific: window::settings::PlatformSpecific { title_hidden: true, titlebar_transparent: true, fullsize_content_view: true },
         ..Default::default()
     }
 }
 
 /// The Logs window: the log as text you can select and copy. Edits are ignored, so it stays read-only.
 pub fn logs_view(content: &text_editor::Content) -> Element<'_, Msg> {
-    text_editor(content).on_action(Msg::LogsAction).size(12).padding(12).height(Length::Fill).into()
+    let log = text_editor(content).on_action(Msg::LogsAction).size(12).padding(12).height(Length::Fill);
+    container(log).padding(Padding::default().top(TITLEBAR)).into()
 }
 
 impl Shell {

@@ -243,7 +243,7 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
         col = col.push(column![hairline, controls].spacing(12.0));
     }
 
-    // padding lives here, not on the outer container, so `size` is the window's real size that cover_side expects
+    // padding lives here, not on the outer container, so `size` is all the room below the title bar, which cover_side expects
     container(col).padding(PAD).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).into()
 }
 
@@ -259,7 +259,7 @@ pub fn view(v: MainView) -> Element<'static, Message> {
         None => full(container(Space::new()).style(move |_| panel(Color { a: bd.t, ..rgb(PLUM) }, 0.0)).width(Length::Fill).height(Length::Fill)),
     };
     let scrim = full(container(Space::new()).style(move |_| panel(Color::from_rgba(0.0, 0.0, 0.0, bd.scrim), 0.0)).width(Length::Fill).height(Length::Fill));
-    let content = container(responsive(move |size| card(&v, size))).width(Length::Fill).height(Length::Fill);
+    let content = container(responsive(move |size| card(&v, size))).padding(Padding::default().top(shell::TITLEBAR)).width(Length::Fill).height(Length::Fill);
 
     stack![base, top, scrim, content].into()
 }

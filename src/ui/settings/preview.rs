@@ -8,10 +8,11 @@ use crate::presence::manual;
 use crate::presence::{AppInfo, Card};
 use crate::sources::Track;
 use crate::ui::main_window::clock;
+use crate::ui::shell::TITLEBAR;
 use crate::ui::theme::{INK, OFF, SEMIBOLD, rgb};
 use iced::widget::image::Handle;
 use iced::widget::{Space, column, container, image, progress_bar, row, stack, text};
-use iced::{Background, Color, Element, Length};
+use iced::{Background, Color, Element, Length, Padding};
 
 // Discord's own palette, so the preview reads as Discord rather than as this app
 const CARD: [u8; 3] = [0x1E, 0x1F, 0x22];
@@ -46,7 +47,7 @@ pub fn preview(card: Option<Card>, app: &AppInfo, cover: Option<Handle>, track: 
     };
     let mut col = column![heading, member].spacing(14);
     col = col.push(body);
-    let content = container(col.padding(16).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
+    let content = container(col.padding(16).width(Length::Fill)).padding(Padding::default().top(TITLEBAR)).width(Length::Fill).height(Length::Fill);
 
     let base: Element<'static, Message> = match backdrop {
         Some((handle, scrim)) => stack![

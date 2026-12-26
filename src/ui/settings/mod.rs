@@ -16,10 +16,11 @@ use crate::settings::{Detail, Settings};
 use crate::sources::desktop::apple_music;
 use crate::sources::games::dota;
 use crate::sources::{Info, Track, browser};
+use crate::ui::shell::TITLEBAR;
 use crate::ui::theme::{INK, OFF, PAPER, PAPER2, PAPER3, SEMIBOLD, rgb};
 use iced::widget::image::Handle;
 use iced::widget::{button, column, container, row, scrollable, text};
-use iced::{Background, Border, Element, Length};
+use iced::{Background, Border, Element, Length, Padding};
 use preview::preview;
 use status::status_sections;
 use widgets::{note, panel, section};
@@ -72,7 +73,7 @@ fn sidebar(current: Tab) -> Element<'static, Message> {
                 .into()
         })
         .collect();
-    container(column(items).spacing(2).padding(12)).width(Length::Fixed(200.0)).height(Length::Fill).style(|_| panel(PAPER2, 0.0)).into()
+    container(column(items).spacing(2).padding(12)).padding(Padding::default().top(TITLEBAR)).width(Length::Fixed(200.0)).height(Length::Fill).style(|_| panel(PAPER2, 0.0)).into()
 }
 
 /// Your Discord profile for the preview. `me` is `None` until Discord has been reached once.
@@ -125,7 +126,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         Tab::Lookup => lookup::page(&ctx),
     };
     let form = scrollable(column(page).spacing(22).padding(20).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
-    let form = container(form).width(Length::Fill).height(Length::Fill).style(|_| panel(PAPER, 0.0));
+    let form = container(form).padding(Padding::default().top(TITLEBAR)).width(Length::Fill).height(Length::Fill).style(|_| panel(PAPER, 0.0));
 
     let mut body = row![sidebar(ctx.tab), form].spacing(0).height(Length::Fill);
     // the preview belongs to the pages that shape a status

@@ -56,3 +56,6 @@ binaries = [{ path = "murmur", main = true }]
 
 [package.metadata.packager.macos]
 info-plist-path = "packaging/Info.plist"
+# shortcut: "-" signs without an Apple account, so macOS still asks before the first open; use a Developer ID and notarization to remove that
+signing-identity = "-"
+entitlements = "packaging/entitlements.plist" # signing turns on the hardened runtime, which blocks reading Apple Music without this

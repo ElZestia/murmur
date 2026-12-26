@@ -54,7 +54,7 @@ Download the latest version from [Releases](https://github.com/ElZestia/murmur/r
 
 The portable version is a single file. Put it in a folder you can write to and open it. It keeps its settings beside it in `murmur-settings.json`, so to update, put the new file in the same folder. Quit any other copy of Murmur first.
 
-The builds are not signed yet, so macOS and Windows warn you the first time you open Murmur.
+The builds are not signed by a registered developer yet, so macOS and Windows warn you the first time you open Murmur. On macOS, close the warning, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ### Browser extension
 

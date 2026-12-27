@@ -8,6 +8,7 @@ pub use file::{default_path, load, save};
 use crate::presence::manual::Manual;
 use crate::sources::desktop::apple_music;
 use crate::sources::games::dota::{self, DotaEdit, DotaOptions, DotaSource};
+use crate::sources::games::star_citizen::{self, ScEdit, ScSource};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -120,6 +121,7 @@ pub struct Settings {
     pub manual: Manual, // the saved custom statuses
     pub browser_token: String, // shared with the browser extension; made on first launch
     pub sources: Sources, // what each source keeps for itself; the settings above are for all the others
+    pub star_citizen: ScSource, // not in `sources`: 0.1.x reads any unknown entry there as a music source, fails, and drops every setting
 }
 
 impl Settings {
@@ -159,11 +161,12 @@ impl Settings {
         }
     }
 
-    /// Whether a source may reach Discord. Apple Music and Dota 2 have a switch of their own in the file; any other is on until it is listed.
+    /// Whether a source may reach Discord. Apple Music and the games have a switch of their own in the file; any other is on until it is listed.
     pub fn shows(&self, source: &str) -> bool {
         match source {
             apple_music::KEY => !self.ignore_desktop,
             dota::KEY => !self.ignore_dota,
+            star_citizen::KEY => self.star_citizen.on,
             _ => !self.disabled_sites.iter().any(|k| k == source),
         }
     }
@@ -209,6 +212,7 @@ impl Default for Settings {
             manual: Manual::default(),
             browser_token: String::new(),
             sources: Sources::default(),
+            star_citizen: ScSource::default(),
         }
     }
 }
@@ -235,6 +239,7 @@ pub enum Edit {
     OverrideGlobal(&'static str, bool), // a source key and whether its options replace the global ones
     For(&'static str, Box<Edit>),       // a change to that source's options
     Dota(DotaEdit),
+    StarCitizen(ScEdit),
 }
 
 pub fn apply(s: &mut Settings, edit: Edit) {
@@ -249,6 +254,7 @@ pub fn apply(s: &mut Settings, edit: Edit) {
         Edit::PlayButton(v) => s.play_button = v,
         Edit::Show(apple_music::KEY, shown) => s.ignore_desktop = !shown,
         Edit::Show(dota::KEY, shown) => s.ignore_dota = !shown,
+        Edit::Show(star_citizen::KEY, shown) => s.star_citizen.on = shown,
         Edit::DotaDir(v) => s.sources.dota2.dir = v,
         Edit::Show(key, shown) => {
             s.disabled_sites.retain(|k| k != key);
@@ -282,6 +288,7 @@ pub fn apply(s: &mut Settings, edit: Edit) {
             s.sources.tracks.insert(key.into(), Source { override_global: true, options });
         }
         Edit::Dota(edit) => s.sources.dota2.options.apply(edit),
+        Edit::StarCitizen(edit) => s.star_citizen.apply(edit),
     }
 }
 
@@ -433,8 +440,10 @@ mod tests {
     #[test]
     fn a_source_can_be_switched_off_and_on() {
         let mut s = Settings::default();
+        assert!(!s.shows(star_citizen::KEY), "the player has to choose to share this one");
+        apply(&mut s, Edit::Show(star_citizen::KEY, true));
         for (key, _) in crate::sources::all() {
-            assert!(s.shows(key), "{key} is on at first");
+            assert!(s.shows(key), "{key} is on");
             apply(&mut s, Edit::Show(key, false));
             assert!(!s.shows(key), "{key}");
         }
@@ -444,6 +453,7 @@ mod tests {
         for (key, _) in crate::sources::all() {
             apply(&mut s, Edit::Show(key, true));
         }
+        apply(&mut s, Edit::Show(star_citizen::KEY, false));
         assert_eq!(s, Settings::default());
     }
 
@@ -510,6 +520,18 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("\"own\"") && !text.contains("\"look\""));
         assert_eq!(load(&path), s);
+    }
+
+    #[test]
+    fn a_game_added_later_does_not_break_the_file_for_older_versions() {
+        let path = temp("newer");
+        let mut s = Settings::default();
+        apply(&mut s, Edit::Show(star_citizen::KEY, true));
+        apply(&mut s, Edit::StarCitizen(ScEdit::Passphrase("a-b-c".into())));
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s);
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["sources"].as_object().unwrap().keys().collect::<Vec<_>>(), ["dota2"], "0.1.x can only read music sources besides this");
     }
 
     /// Reads this computer's real settings file and changes nothing.

@@ -6,7 +6,7 @@ use crate::media::player::Player;
 use crate::presence::{self, AppCheck, AppInfo, Card};
 use crate::settings::Settings;
 use crate::media::cover::{self, Lookup};
-use crate::sources::games::dota;
+use crate::sources::games::Game;
 use crate::sources::{self, Track};
 use iced::Task;
 use iced::widget::image::Handle;
@@ -47,18 +47,17 @@ fn now_ms() -> i64 {
 
 /// What Discord should show now. A track without a card clears the status.
 struct Choice {
-    track: Option<Track>, // for a match or a saved status, a stand-in that tells the sender when it changes
+    track: Option<Track>, // for a game or a saved status, a stand-in that tells the sender when it changes
     card: Option<Card>,
     settings: Settings, // the ones the card was made with
 }
 
-/// A match comes first, then a saved status, then the track. Dota's main menu waits until nothing else shows.
-/// Only a track follows its source's options, so a match is given `settings` as they are.
-fn choose(live: Option<Track>, game: Option<dota::Match>, settings: &Settings, app: &AppInfo, now: i64, lookup: impl Fn(&Track, &Settings) -> Lookup) -> Choice {
-    let options = settings.dota_options();
-    let game = game.filter(|m| settings.shows(dota::KEY) && (options.menu || !m.is_menu()));
-    let show = |m: &dota::Match| dota::show(m, &options, now);
-    let other = game.as_ref().filter(|m| !m.is_menu()).map(show).or_else(|| presence::manual_show(settings, live.is_some(), now, app));
+/// A game comes first, then a saved status, then the track. A game's main menu waits until nothing else shows.
+/// Only a track follows its source's options, so a game is given `settings` as they are.
+fn choose(live: Option<Track>, game: Option<Game>, settings: &Settings, app: &AppInfo, now: i64, lookup: impl Fn(&Track, &Settings) -> Lookup) -> Choice {
+    let game = game.filter(|g| g.wanted(settings) && g.discord_allowed());
+    let show = |g: &Game| g.show(settings, now);
+    let other = game.as_ref().filter(|g| !g.is_menu()).map(show).or_else(|| presence::manual_show(settings, live.is_some(), now, app));
     let Some((track, card)) = other.or_else(|| game.as_ref().filter(|_| live.is_none()).map(show)) else {
         let settings = live.as_ref().map_or_else(|| settings.clone(), |t| settings.for_source(t.source));
         // every track shows under the one app; the small image says which service it plays from
@@ -118,7 +117,7 @@ impl Link {
         }
         let now = now_ms();
         let live = player.live_track().filter(|_| sharing);
-        let game = dota::live().filter(|_| sharing);
+        let game = Game::live(settings).filter(|_| sharing);
         let Choice { track: live, card, settings } = choose(live, game, settings, &self.app_info(), now, |t, s| player.shown_lookup(t, s));
         let next = match (&live, &card) {
             (Some(t), Some(c)) => Some(Shown::new(t, &settings, c, now)),
@@ -162,6 +161,7 @@ impl Link {
 mod tests {
     use super::*;
     use crate::settings::{Detail, Edit, apply};
+    use crate::sources::games::{dota, star_citizen};
 
     fn link() -> Link {
         Link::new(reqwest::Client::new()).0
@@ -197,7 +197,7 @@ mod tests {
     }
 
     fn chosen(live: Option<Track>, game: Option<dota::Match>, s: &Settings) -> Choice {
-        choose(live, game, s, &link().app_info(), 1_000_000, |_, _| Lookup::default())
+        choose(live, game.map(Game::Dota), s, &link().app_info(), 1_000_000, |_, _| Lookup::default())
     }
 
     #[test]
@@ -225,5 +225,15 @@ mod tests {
         apply(&mut s, Edit::Show(dota::KEY, false));
         assert_eq!(chosen(Some(song("youtube")), game(), &s).card.unwrap().source.name, "YouTube");
         assert!(chosen(None, game(), &s).card.is_none());
+    }
+
+    #[test]
+    fn star_citizen_stays_off_discord_until_rsi_permits_it() {
+        let mut s = Settings::default();
+        apply(&mut s, Edit::Show(star_citizen::KEY, true));
+        let game = || Some(Game::StarCitizen(star_citizen::Session::sample(1_000_000)));
+        let choose = |live| choose(live, game(), &s, &link().app_info(), 1_000_000, |_, _| Lookup::default());
+        assert!(!star_citizen::DISCORD_ALLOWED && choose(None).card.is_none());
+        assert_eq!(choose(Some(song("youtube"))).card.unwrap().source.name, "YouTube", "the song still shows");
     }
 }

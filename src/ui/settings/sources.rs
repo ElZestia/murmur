@@ -8,6 +8,7 @@ use crate::Message;
 use crate::settings::prefs::Msg as Pref;
 use crate::settings::{Edit, Settings, matches_search};
 use crate::sources::games::dota::{self, Cfg};
+use crate::sources::games::star_citizen;
 use crate::sources::{self, Info, browser, desktop};
 use crate::ui::theme::{INK, OFF, SEMIBOLD, rgb, text_input_style, toggler_style};
 use iced::widget::{Space, column, container, row, text, text_input, toggler};
@@ -34,6 +35,11 @@ fn dota_entry(ctx: &Ctx) -> Element<'static, Message> {
     entry(dota::NAME, dota::KEY, s, state, color, Tab::Dota)
 }
 
+fn star_citizen_entry(ctx: &Ctx) -> Element<'static, Message> {
+    let (state, color) = star_citizen::page::summary(&ctx.settings, ctx.star_citizen);
+    entry(star_citizen::NAME, star_citizen::KEY, &ctx.settings, state, color, Tab::StarCitizen)
+}
+
 /// A quiet line of state and the button that opens a source's own page.
 fn details(state: &str, color: [u8; 3], page: Tab) -> Element<'static, Message> {
     row![text(state.to_string()).size(12).color(rgb(color)), pill("Details", Message::Tab(page))].spacing(12).align_y(iced::alignment::Vertical::Center).into()
@@ -53,7 +59,13 @@ pub fn list(ctx: &Ctx) -> Element<'static, Message> {
     let on_count = sources::all().filter(|(key, _)| s.shows(key)).count();
     let apps: Vec<_> = desktop::APPS.iter().filter(|a| found(a.info.name)).map(|a| track_entry(a.info, s)).collect();
     let mut sites: Vec<_> = browser::SITES.iter().filter(|site| found(site.info.name)).map(|site| track_entry(&site.info, s)).collect();
-    let games = if found(dota::NAME) { vec![dota_entry(ctx)] } else { Vec::new() };
+    let mut games = Vec::new();
+    if found(dota::NAME) {
+        games.push(dota_entry(ctx));
+    }
+    if found(star_citizen::NAME) {
+        games.push(star_citizen_entry(ctx));
+    }
     let search = text_input("Search apps and sites", &ctx.search).on_input(Message::SourceSearch).size(14.0).style(text_input_style).width(Length::Fill);
     let mut sources_body: Vec<Element<'static, Message>> = vec![
         text(format!("{on_count} of {total} on")).size(12).color(rgb(OFF)).into(),

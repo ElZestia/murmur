@@ -2,6 +2,7 @@
 
 mod file;
 pub mod prefs;
+pub mod update;
 
 pub use file::{default_path, load, save};
 
@@ -120,6 +121,7 @@ pub struct Settings {
     pub manual: Manual, // the saved custom statuses
     pub browser_token: String, // shared with the browser extension; made on first launch
     pub sources: Sources, // what each source keeps for itself; the settings above are for all the others
+    pub check_updates: bool, // looks for a newer release at start and every 24 hours; the About page can always check by hand
 }
 
 impl Settings {
@@ -209,6 +211,7 @@ impl Default for Settings {
             manual: Manual::default(),
             browser_token: String::new(),
             sources: Sources::default(),
+            check_updates: true,
         }
     }
 }
@@ -235,6 +238,7 @@ pub enum Edit {
     OverrideGlobal(&'static str, bool), // a source key and whether its options replace the global ones
     For(&'static str, Box<Edit>),       // a change to that source's options
     Dota(DotaEdit),
+    CheckUpdates(bool),
 }
 
 pub fn apply(s: &mut Settings, edit: Edit) {
@@ -282,6 +286,7 @@ pub fn apply(s: &mut Settings, edit: Edit) {
             s.sources.tracks.insert(key.into(), Source { override_global: true, options });
         }
         Edit::Dota(edit) => s.sources.dota2.options.apply(edit),
+        Edit::CheckUpdates(v) => s.check_updates = v,
     }
 }
 
@@ -375,6 +380,21 @@ mod tests {
         assert_eq!(s.paused, Paused::Keep);
         assert_eq!(s.store, "auto");
         assert_eq!(s.placeholder, Placeholder::AppIcon);
+        assert!(s.check_updates, "update checks are on until the user turns them off");
+    }
+
+    #[test]
+    fn the_update_check_choice_is_saved_and_a_file_without_it_keeps_the_default() {
+        let path = temp("updates");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"progress_bar": false}"#).unwrap();
+        assert!(load(&path).check_updates, "a file saved before the switch existed");
+        let mut s = load(&path);
+        apply(&mut s, Edit::CheckUpdates(false));
+        save(&path, &s).unwrap();
+        assert!(!load(&path).check_updates);
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["check_updates"], false, "a new top level key, which the last release ignores");
     }
 
     #[test]

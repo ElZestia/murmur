@@ -1,13 +1,14 @@
 //! Main window: the current track over its blurred cover, the sharing state and the Show on Discord switch.
 
 use crate::media::color::PLUM;
+use crate::settings::update;
 use crate::sources::Track;
 use crate::ui::shell;
 use crate::ui::theme::{ACCENT, INK, PAPER3, RED, SEMIBOLD, SOFT, rgb, toggler_style};
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image::Handle;
-use iced::widget::{button, column, container, image, progress_bar, responsive, row, stack, text, toggler, Space};
+use iced::widget::{button, column, container, image, progress_bar, responsive, row, stack, text, toggler, tooltip, Space};
 use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Shadow, Size, Vector};
 
 const PAD: f32 = 16.0;
@@ -90,6 +91,7 @@ pub struct MainView {
     pub backdrop: Backdrop,
     pub sharing: bool,
     pub status: (Kind, String, String),
+    pub update: Option<String>, // the tag of a newer release, shown as a quiet line by Settings
 }
 
 fn panel(fill: Color, radius: f32) -> container::Style {
@@ -229,6 +231,15 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
     let switch = row![label("Show on Discord".into(), 14.0, INK, Font::DEFAULT), toggler(v.sharing).on_toggle(Message::Sharing).style(toggler_style)]
         .spacing(12.0)
         .align_y(Vertical::Center);
+    // a newer release adds a small dot after Settings that opens it on About, with the version on hover; no popup, and nothing when up to date
+    let settings: Element<'static, Message> = match &v.update {
+        Some(tag) => {
+            let news = button(dot(Kind::Showing)).on_press(Message::Update(update::Msg::ShowAbout)).padding([6.0, 4.0]).style(|_, _| button::Style::default());
+            let hint = container(text(format!("Update {tag} available")).size(12.0).color(rgb(INK))).padding([4.0, 8.0]).style(|_| panel(rgb(PAPER3), 6.0));
+            row![settings, tooltip(news, hint, tooltip::Position::Top)].align_y(Vertical::Center).into()
+        }
+        None => settings.into(),
+    };
     let controls = row![settings, Space::new().width(Length::Fill), switch].align_y(Vertical::Center);
     if v.track.is_some() {
         let state = row![

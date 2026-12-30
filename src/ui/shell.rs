@@ -30,6 +30,7 @@ pub enum Msg {
 pub enum Act {
     Quit,
     Share(bool),
+    About, // the tray's update line was clicked
 }
 
 enum TrayAct {
@@ -38,6 +39,7 @@ enum TrayAct {
     Settings,
     Logs,
     Share(bool),
+    Update,
 }
 
 /// Which window an id belongs to.
@@ -50,6 +52,7 @@ pub enum Win {
 pub struct Shell {
     tray: Option<Tray>,
     now_text: String,
+    update_text: Option<String>,
     main: Option<window::Id>,
     settings: Option<window::Id>,
     logs: Option<window::Id>,
@@ -98,7 +101,7 @@ impl Shell {
             }
         };
         let (main, open) = window::open(window_settings(MAIN_SIZE, Some(MAIN_MIN)));
-        (Shell { tray, now_text: String::new(), main: Some(main), settings: None, logs: None, log_text: text_editor::Content::new() }, open.discard())
+        (Shell { tray, now_text: String::new(), update_text: None, main: Some(main), settings: None, logs: None, log_text: text_editor::Content::new() }, open.discard())
     }
 
     pub fn subscription() -> Subscription<Msg> {
@@ -158,7 +161,7 @@ impl Shell {
     }
 
     /// Keeps the tray's track line and icon in step with what is playing.
-    pub fn sync_tray(&mut self, live: Option<Track>, sharing: bool, showing: bool) {
+    pub fn sync_tray(&mut self, live: Option<Track>, sharing: bool, showing: bool, update: Option<&str>) {
         let now = live.map_or("Nothing playing".to_string(), |t| format!("{} — {}", t.title, t.artist));
         let look = tray::look_for(sharing, showing);
         let Some(tray) = self.tray.as_mut() else { return };
@@ -168,6 +171,15 @@ impl Shell {
         }
         if let Err(e) = tray.set_look(look) {
             logs::push(&format!("Tray icon not updated: {e}"));
+        }
+        if update != self.update_text.as_deref() {
+            match tray.set_update(update) {
+                Ok(()) => self.update_text = update.map(String::from),
+                Err(e) => {
+                    logs::push(&format!("Tray update line not changed: {e}"));
+                    self.update_text = update.map(String::from); // not retried on every message
+                }
+            }
         }
     }
 
@@ -184,6 +196,8 @@ impl Shell {
                         Some(TrayAct::Settings)
                     } else if e.id == *tray.logs.id() {
                         Some(TrayAct::Logs)
+                    } else if e.id == *tray.update.id() {
+                        Some(TrayAct::Update)
                     } else if e.id == *tray.share.id() {
                         Some(TrayAct::Share(tray.share.is_checked())) // native check items flip themselves
                     } else {
@@ -202,6 +216,7 @@ impl Shell {
                 TrayAct::Settings => tasks.push(self.open_window(|s| &mut s.settings, SETTINGS_SIZE, Some(SETTINGS_MIN))),
                 TrayAct::Logs => tasks.push(self.open_window(|s| &mut s.logs, LOGS_SIZE, None)),
                 TrayAct::Share(on) => out.push(Act::Share(on)),
+                TrayAct::Update => out.push(Act::About),
             }
         }
         (Task::batch(tasks), out)

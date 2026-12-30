@@ -1,5 +1,6 @@
 //! Settings window: the form on the left and a live preview of what friends see on the right.
 
+mod about;
 mod custom;
 mod lookup;
 mod preview;
@@ -12,6 +13,7 @@ use crate::discord::Me;
 use crate::media::cover::Lookup;
 use crate::presence::manual::{self, Draft};
 use crate::presence::{self, AppInfo, Card};
+use crate::settings::update::Updates;
 use crate::settings::{Detail, Settings};
 use crate::sources::desktop::apple_music;
 use crate::sources::games::dota;
@@ -37,13 +39,15 @@ pub enum Tab {
     Dota,
     Source(&'static str), // a music or video source, by its settings key
     Lookup,
+    About,
 }
 
-const TABS: [(Tab, &str); 4] = [
+const TABS: [(Tab, &str); 5] = [
     (Tab::Status, "Your status"),
     (Tab::Custom, "Custom status"),
     (Tab::Sources, "Sources"),
     (Tab::Lookup, "Song lookup"),
+    (Tab::About, "About"),
 ];
 
 fn sidebar(current: Tab) -> Element<'static, Message> {
@@ -100,6 +104,7 @@ pub struct Ctx {
     pub dota: dota::Setup,               // Dota 2's folder and config
     pub reports: dota::Reports,          // whether Dota 2 reports arrive
     pub game: dota::Match,               // the match on now, or a sample
+    pub updates: Updates,                // what the update check knows
 }
 
 pub fn view(ctx: Ctx) -> Element<'static, Message> {
@@ -124,13 +129,14 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         Tab::Dota => dota::page::page(s, &ctx.dota, ctx.reports, &ctx.game),
         Tab::Source(key) => self::sources::page(key, &ctx),
         Tab::Lookup => lookup::page(&ctx),
+        Tab::About => about::page(&ctx),
     };
     let form = scrollable(column(page).spacing(22).padding(20).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
     let form = container(form).padding(Padding::default().top(TITLEBAR)).width(Length::Fill).height(Length::Fill).style(|_| panel(PAPER, 0.0));
 
     let mut body = row![sidebar(ctx.tab), form].spacing(0).height(Length::Fill);
     // the preview belongs to the pages that shape a status
-    if !matches!(ctx.tab, Tab::Sources | Tab::Browser | Tab::Lookup) {
+    if !matches!(ctx.tab, Tab::Sources | Tab::Browser | Tab::Lookup | Tab::About) {
         let track_card = |s: &Settings, info: &Info| presence::build(&ctx.track, s, &ctx.lookup, &ctx.app, &info.service());
         let (card, cover, backdrop) = match ctx.tab {
             // the editor previews its draft, even before it is saved
@@ -162,6 +168,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
 mod tests {
     use super::*;
     use crate::settings::prefs::Msg as Pref;
+    use crate::settings::update;
 
     fn ctx(tab: Tab, cfg: dota::Cfg) -> Ctx {
         Ctx {
@@ -181,6 +188,7 @@ mod tests {
             dota: dota::Setup { cfg, found: None, bad_pick: None },
             reports: dota::Reports { since: None, port_taken: false },
             game: dota::Match::sample(manual::now_ms()),
+            updates: Updates::default(),
         }
     }
 
@@ -211,6 +219,36 @@ mod tests {
         assert!(matches!(click(ctx(Tab::Dota, Cfg::Outdated), "Update config")[..], [Message::Dota(Msg::WriteConfig)]));
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx(Tab::Dota, Cfg::NoFolder)));
         assert!(ui.find("Create config").is_err(), "no config before a folder is chosen");
+    }
+
+    fn found(tag: &str) -> Updates {
+        let latest = update::parse_release(&format!(r#"{{"tag_name": "{tag}", "draft": false, "prerelease": false}}"#)).unwrap();
+        Updates { latest: Some(latest), checked: Some(chrono::Local::now()), ..Default::default() }
+    }
+
+    fn about(updates: Updates) -> Ctx {
+        Ctx { updates, ..ctx(Tab::About, dota::Cfg::NoFolder) }
+    }
+
+    #[test]
+    fn about_checks_by_hand_and_offers_the_release_only_when_newer() {
+        use update::Msg;
+        assert!(matches!(click(about(Updates::default()), "Check for updates")[..], [Message::Update(Msg::Check)]));
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(about(found("v0.1.1"))));
+        assert!(ui.find("View release").is_err(), "the installed version is the latest");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(about(found("v99.0.0"))));
+        assert!(ui.find("99.0.0 (newer)").is_ok());
+        assert!(matches!(click(about(found("v99.0.0")), "View release")[..], [Message::Update(Msg::OpenRelease)]));
+    }
+
+    #[test]
+    fn about_shows_a_failure_and_a_running_check() {
+        // shortcut: iced_test cannot find a toggler by its label, so the switch is covered by the Edit test in settings/mod.rs
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(about(Updates { error: Some("Could not reach GitHub: offline".into()), ..Default::default() })));
+        assert!(ui.find("Could not reach GitHub: offline").is_ok());
+        assert!(ui.find("Check for updates").is_ok(), "the error leaves the button there to retry");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(about(Updates { checking: true, ..Default::default() })));
+        assert!(ui.find("Check for updates").is_err(), "no second check while one runs");
     }
 
     #[test]

@@ -41,6 +41,9 @@ pub fn rgba(look: Look) -> Vec<u8> {
 
 pub struct Tray {
     icon: TrayIcon, // must stay alive or the icon disappears
+    menu: Menu,
+    update_shown: bool,
+    pub update: MenuItem, // "Update available", in the menu only while a newer release is known
     look: Look,
     pub now: MenuItem,
     pub share: CheckMenuItem,
@@ -66,13 +69,14 @@ impl Tray {
         menu.append_items(&[&now, &PredefinedMenuItem::separator(), &share, &show, &settings, &logs, &PredefinedMenuItem::separator(), &quit])?;
         let look = Look::Ready;
         let icon = Icon::from_rgba(rgba(look), SIZE, SIZE)?;
-        let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Murmur");
+        let builder = TrayIconBuilder::new().with_menu(Box::new(menu.clone())).with_tooltip("Murmur");
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(icon);
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(icon);
         let icon = builder.build()?;
-        Ok(Tray { icon, look, now, share, show, settings, logs, quit })
+        let update = MenuItem::new("Update available", true, None);
+        Ok(Tray { icon, menu, update_shown: false, update, look, now, share, show, settings, logs, quit })
     }
 
     pub fn set_now(&self, text: &str) {
@@ -81,6 +85,27 @@ impl Tray {
 
     pub fn set_sharing(&self, on: bool) {
         self.share.set_checked(on);
+    }
+
+    /// Adds or removes the update line and keeps the tooltip in step. The icon itself stays as it is.
+    pub fn set_update(&mut self, version: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+        match version {
+            Some(v) => {
+                self.update.set_text(format!("Update available: {v}"));
+                if !self.update_shown {
+                    self.menu.insert(&self.update, 1)?; // right under the track line
+                    self.update_shown = true;
+                }
+                self.icon.set_tooltip(Some(format!("Murmur: update {v} available")))?;
+            }
+            None if self.update_shown => {
+                self.menu.remove(&self.update)?;
+                self.update_shown = false;
+                self.icon.set_tooltip(Some("Murmur"))?;
+            }
+            None => {}
+        }
+        Ok(())
     }
 
     /// Swaps the icon only when the look changes.

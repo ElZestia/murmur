@@ -14,7 +14,7 @@ use crate::presence::manual::{self, Draft};
 use crate::presence::{self, AppInfo, Card};
 use crate::settings::{Detail, Settings};
 use crate::sources::desktop::apple_music;
-use crate::sources::games::dota;
+use crate::sources::games::{dota, star_citizen};
 use crate::sources::{Info, Track, browser};
 use crate::ui::shell::TITLEBAR;
 use crate::ui::theme::{INK, OFF, PAPER, PAPER2, PAPER3, SEMIBOLD, rgb};
@@ -35,6 +35,7 @@ pub enum Tab {
     Sources,
     Browser, // detail pages of Sources, opened from its Details buttons
     Dota,
+    StarCitizen,
     Source(&'static str), // a music or video source, by its settings key
     Lookup,
 }
@@ -59,7 +60,7 @@ fn sidebar(current: Tab) -> Element<'static, Message> {
         .into_iter()
         .map(|(tab, name, indent)| {
             // a source's detail page belongs to Sources
-            let on = tab == current || (tab == Tab::Sources && matches!(current, Tab::Browser | Tab::Dota | Tab::Source(_)));
+            let on = tab == current || (tab == Tab::Sources && matches!(current, Tab::Browser | Tab::Dota | Tab::StarCitizen | Tab::Source(_)));
             button(text(name).size(13).font(if on { SEMIBOLD } else { iced::Font::DEFAULT }).color(rgb(if on { INK } else { OFF })))
                 .width(Length::Fill)
                 .padding([8.0, indent])
@@ -100,6 +101,8 @@ pub struct Ctx {
     pub dota: dota::Setup,               // Dota 2's folder and config
     pub reports: dota::Reports,          // whether Dota 2 reports arrive
     pub game: dota::Match,               // the match on now, or a sample
+    pub star_citizen: star_citizen::Connection,
+    pub session: star_citizen::Session,  // the Star Citizen session on now, or a sample
 }
 
 pub fn view(ctx: Ctx) -> Element<'static, Message> {
@@ -122,6 +125,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
         Tab::Sources => vec![self::sources::list(&ctx)],
         Tab::Browser => browser::page::page(s),
         Tab::Dota => dota::page::page(s, &ctx.dota, ctx.reports, &ctx.game),
+        Tab::StarCitizen => star_citizen::page::page(s, ctx.star_citizen),
         Tab::Source(key) => self::sources::page(key, &ctx),
         Tab::Lookup => lookup::page(&ctx),
     };
@@ -149,6 +153,7 @@ pub fn view(ctx: Ctx) -> Element<'static, Message> {
                 let hero = options.picture && options.detail == Detail::Full;
                 (Some(dota::show(&ctx.game, &options, manual::now_ms()).1), ctx.cover.filter(|_| hero), ctx.backdrop.filter(|_| hero))
             }
+            Tab::StarCitizen => (Some(star_citizen::show(&ctx.session, s, manual::now_ms()).1), None, None),
             // a saved status on show replaces the track, so the preview shows that instead
             _ if ctx.manual.is_some() => (ctx.manual.clone(), None, None),
             _ => (track_card(s, &apple_music::INFO), ctx.cover, ctx.backdrop),
@@ -181,6 +186,8 @@ mod tests {
             dota: dota::Setup { cfg, found: None, bad_pick: None },
             reports: dota::Reports { since: None, port_taken: false },
             game: dota::Match::sample(manual::now_ms()),
+            star_citizen: star_citizen::Connection::Waiting,
+            session: star_citizen::Session::sample(manual::now_ms()),
         }
     }
 
@@ -211,6 +218,29 @@ mod tests {
         assert!(matches!(click(ctx(Tab::Dota, Cfg::Outdated), "Update config")[..], [Message::Dota(Msg::WriteConfig)]));
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx(Tab::Dota, Cfg::NoFolder)));
         assert!(ui.find("Create config").is_err(), "no config before a folder is chosen");
+    }
+
+    #[test]
+    fn star_citizen_says_what_it_needs_and_that_it_stays_here() {
+        use dota::Cfg;
+        let mut list = ctx(Tab::Sources, Cfg::NoFolder);
+        list.search = "star".into();
+        assert!(matches!(click(list, "Details")[..], [Message::Tab(Tab::StarCitizen)]));
+        let finds = |on: bool, passphrase: &str, connection, words: &str| {
+            let mut ctx = ctx(Tab::StarCitizen, Cfg::NoFolder);
+            ctx.settings.star_citizen.on = on;
+            ctx.settings.star_citizen.passphrase = passphrase.into();
+            ctx.star_citizen = connection;
+            let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), (940.0, 900.0), view(ctx));
+            assert!(ui.find(words).is_ok(), "{words}");
+            assert!(ui.find("Shown only in Murmur for now. Nothing from the game goes to Discord until RSI permits it.").is_ok());
+        };
+        use star_citizen::Connection;
+        finds(false, "", Connection::Off, "Switched off above");
+        finds(true, "", Connection::Off, "Waiting for the passphrase");
+        finds(true, "a-b-c", Connection::Waiting, "Waiting for the game");
+        finds(true, "a-b-c", Connection::Refused, "Passphrase refused");
+        finds(true, "a-b-c", Connection::Connected, "Connected");
     }
 
     #[test]

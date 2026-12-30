@@ -5,7 +5,7 @@ use crate::media::player::{self, Player};
 use crate::presence::{self, manual};
 use crate::settings::Edit;
 use crate::settings::prefs::{self, ManualMsg, Prefs};
-use crate::sources::games::dota;
+use crate::sources::games::{Game, dota, star_citizen};
 use crate::sources::{Track, browser};
 use crate::ui::shell::{self, Shell, Win};
 use crate::ui::{self, main_window};
@@ -47,6 +47,8 @@ impl App {
         browser::set_token(prefs.settings.browser_token.clone());
         browser::start();
         dota::start(prefs.settings.browser_token.clone());
+        star_citizen::configure(&prefs.settings);
+        star_citizen::start();
         let (shell, open) = Shell::new();
         let (link, check) = Link::new(http.clone());
         let dota = dota::Setup::check(&prefs.settings.sources.dota2.dir, &prefs.settings.browser_token);
@@ -97,17 +99,20 @@ impl App {
                 Task::none()
             }
         };
-        let game = self.live_match();
-        let hero = self.player.sync_hero(game.as_ref().map(|m| m.hero.as_str())).map(Message::Player);
+        let game = self.live_game();
+        let hero = match &game {
+            Some(Game::Dota(m)) => Some(m.hero.as_str()),
+            _ => None,
+        };
+        let hero = self.player.sync_hero(hero).map(Message::Player);
         let profile = self.link.sync(&self.player, &self.prefs.settings, self.sharing).map(Message::Link);
-        self.shell.sync_tray(game.map(|m| m.track()).or_else(|| self.player.live_track()), self.sharing, self.link.showing(self.sharing));
+        self.shell.sync_tray(game.map(|g| g.track()).or_else(|| self.player.live_track()), self.sharing, self.link.showing(self.sharing));
         Task::batch([task, hero, profile])
     }
 
-    /// The Dota 2 match on now, unless matches are switched off. It comes before music, and the main menu after, as on Discord.
-    fn live_match(&self) -> Option<dota::Match> {
-        let s = &self.prefs.settings;
-        dota::live().filter(|m| s.shows(dota::KEY) && (!m.is_menu() || (s.dota_options().menu && self.player.live_track().is_none())))
+    /// The game on now, unless it is switched off. It comes before music, and its main menu after, as on Discord.
+    fn live_game(&self) -> Option<Game> {
+        Game::live(&self.prefs.settings).filter(|g| !g.is_menu() || self.player.live_track().is_none())
     }
 
     fn check_dota(&mut self) {
@@ -153,6 +158,7 @@ impl App {
         let store_changed = matches!(msg, prefs::Msg::Edit(Edit::Store(_)));
         let opens = matches!(msg, prefs::Msg::Manual(ManualMsg::NewStatus | ManualMsg::EditStatus(_)));
         let task = self.prefs.update(msg).map(Message::Prefs);
+        star_citizen::configure(&self.prefs.settings);
         // the status editor is its own page: opening a status goes there, and saving or cancelling comes back
         if opens && self.prefs.draft.is_some() {
             self.tab = ui::settings::Tab::Editor;
@@ -189,6 +195,8 @@ impl App {
             dota: self.dota.clone(),
             reports: dota::reports(),
             game: game.unwrap_or_else(|| dota::Match::sample(now)),
+            star_citizen: star_citizen::connection(),
+            session: star_citizen::live().filter(|session| !session.is_menu()).unwrap_or_else(|| star_citizen::Session::sample(now)),
             app: self.link.app_info(),
             lookup: self.player.shown_lookup(&track, s),
             cover: art.map(|a| a.handle.clone()),
@@ -207,10 +215,11 @@ impl App {
             Win::Settings => ui::settings::view(self.settings_ctx()),
             Win::Logs => shell::logs_view(&self.shell.log_text).map(Message::Shell),
             Win::Main => {
-                let game = self.live_match();
-                let match_clock = game.as_ref().map(|m| m.clock_text(manual::now_ms()));
-                let (track, art) = match game {
-                    Some(m) => (Some(m.track()), self.player.hero_art()),
+                let game = self.live_game();
+                let match_clock = game.as_ref().map(|g| g.clock_text(manual::now_ms()));
+                let private = game.as_ref().is_some_and(|g| !g.discord_allowed());
+                let (track, art) = match &game {
+                    Some(g) => (Some(g.track()), self.player.hero_art()),
                     None => {
                         let track = self.player.live_track();
                         let art = track.as_ref().and_then(|t| self.player.art_for(t));
@@ -218,8 +227,13 @@ impl App {
                     }
                 };
                 let cover = art.map(|a| a.handle.clone());
-                let status = main_window::status(self.sharing, track.as_ref(), self.link.down, self.link.friends.as_deref());
-                main_window::view(main_window::MainView { track, match_clock, cover, backdrop: self.player.backdrop(), sharing: self.sharing, status })
+                let (status, backdrop) = if private {
+                    // a song behind the game can still be on Discord, but this window is about the game
+                    (main_window::only_here(), main_window::Backdrop::plain())
+                } else {
+                    (main_window::status(self.sharing, track.as_ref(), self.link.down, self.link.friends.as_deref()), self.player.backdrop())
+                };
+                main_window::view(main_window::MainView { track, match_clock, cover, backdrop, sharing: self.sharing, status })
             }
         }
     }

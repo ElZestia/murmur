@@ -48,6 +48,11 @@ pub fn status(sharing: bool, playing: Option<&Track>, discord_down: bool, friend
     }
 }
 
+/// The state for a game whose data may not leave this computer.
+pub fn only_here() -> (Kind, String, String) {
+    (Kind::Hidden, "Shown only here".into(), "This game is not sent to Discord yet.".into())
+}
+
 /// Shortens a title to about two lines of `per_line` characters, ending with "…".
 /// shortcut: counts characters, not measured width; iced has no ellipsis or line clamp.
 pub fn clip(s: &str, per_line: usize) -> String {
@@ -81,11 +86,18 @@ pub struct Backdrop {
     pub scrim: f32,
 }
 
+impl Backdrop {
+    /// Plain plum, with no cover behind the window.
+    pub fn plain() -> Backdrop {
+        Backdrop { from: None, to: None, t: 1.0, scrim: 0.0 }
+    }
+}
+
 /// Everything the main window draws, owned so the view needs no borrows.
 #[derive(Clone)]
 pub struct MainView {
-    pub track: Option<Track>, // position already advanced to now, or a Dota 2 match standing in for a track
-    pub match_clock: Option<String>, // set for a match, which has a clock instead of a progress bar
+    pub track: Option<Track>, // position already advanced to now, or a game standing in for a track
+    pub match_clock: Option<String>, // set for a game, which has a clock instead of a progress bar
     pub cover: Option<Handle>,
     pub backdrop: Backdrop,
     pub sharing: bool,
@@ -190,7 +202,7 @@ fn card(v: &MainView, size: Size) -> Element<'static, Message> {
                     ..Default::default()
                 })
                 .into(),
-            // a match whose picture is still loading: the logo keeps the square from looking broken
+            // a game without a picture, or before it loads: the logo keeps the square from looking broken
             None if v.match_clock.is_some() => container(mark()).center_x(side).center_y(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
             None => container(Space::new()).width(side).height(side).style(|_| panel(rgb(PAPER3), 10.0)).into(),
         };

@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn saved_keys_stay_the_same() {
         let keys: Vec<_> = all().map(|(key, _)| key).collect();
-        for key in ["apple-music", "youtube", "youtube-music", "crunchyroll", "netflix", "prime-video", "dota2"] {
+        for key in ["apple-music", "youtube", "youtube-music", "crunchyroll", "netflix", "prime-video", "dota2", "star-citizen"] {
             assert!(keys.contains(&key), "{key}");
         }
     }

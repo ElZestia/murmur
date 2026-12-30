@@ -21,6 +21,7 @@ getrandom = "0.3"
 tokio = { version = "1", features = ["rt"] }
 tray-icon = "0.28"
 rfd = "0.18"
+semver = "1" # compares release versions; already in the lock through other crates
 open = "5"
 
 [target."cfg(not(windows))".dependencies]

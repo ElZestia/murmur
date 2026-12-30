@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/ElZestia/murmur/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ElZestia/murmur"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="https://github.com/ElZestia/murmur/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/ElZestia/murmur/total"></a>
 </p>
 
 <p align="center"><img src="docs/screenshots/main.png" width="300" alt="Murmur’s main window showing the current track"></p>
